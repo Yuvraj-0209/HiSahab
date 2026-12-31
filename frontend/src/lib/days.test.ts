@@ -1,7 +1,7 @@
 /* §6.5's ordering rule and the day lifecycle, as behaviour (Phase 23). */
 
 import { describe, expect, it } from "vitest";
-import { dayAct, dayState, mergeDays, oldestUnreconciled } from "./days";
+import { dayAct, dayState, knownDays, mergeDays } from "./days";
 
 const shift = (business_date: string, status: string, id = `s-${business_date}`) => ({ id, business_date, status });
 const summary = (business_date: string, extra: Partial<{ is_finalised: boolean; requires_review: boolean }> = {}) => ({
@@ -24,25 +24,29 @@ describe("mergeDays", () => {
   });
 });
 
-describe("oldestUnreconciled", () => {
-  it("is the earliest traded day with no summary", () => {
-    const days = mergeDays(
-      [shift("2026-07-01", "locked"), shift("2026-07-02", "locked"), shift("2026-07-03", "locked")],
-      [summary("2026-07-01")],
-    );
-    expect(oldestUnreconciled(days)).toBe("2026-07-02");
+describe("knownDays: a page never shows a gap as if nothing traded there", () => {
+  const dates = ["2026-07-06", "2026-07-05", "2026-07-04", "2026-07-03", "2026-07-02", "2026-07-01"];
+  const shifts = dates.map((date) => shift(date, "locked"));
+  const listed = (days: { business_date: string }[]) => days.map((day) => day.business_date);
+
+  it("drops days older than the last shift loaded, rather than skipping from the 5th to the 2nd", () => {
+    const loaded = shifts.slice(0, 3);
+    expect(listed(knownDays(loaded, [summary("2026-07-02"), summary("2026-07-01")], { moreShifts: true, moreSummaries: false }))).toEqual(["2026-07-06", "2026-07-05"]);
   });
 
-  it("a shut day (no shifts) is no obstacle", () => {
-    const days = mergeDays([shift("2026-07-03", "locked")], [summary("2026-07-01")]);
-    expect(oldestUnreconciled(days)).toBe("2026-07-03");
+  it("drops days whose summary was not loaded, rather than calling them unreconciled", () => {
+    expect(listed(knownDays(shifts, [summary("2026-07-06"), summary("2026-07-05")], { moreShifts: false, moreSummaries: true }))).toEqual(["2026-07-06", "2026-07-05"]);
+  });
+
+  it("shows everything when both lists are complete", () => {
+    expect(knownDays(shifts, [summary("2026-07-01")], { moreShifts: false, moreSummaries: false })).toHaveLength(6);
   });
 });
 
 describe("dayState", () => {
   it("offers reconcile only on the oldest unreconciled day (§6.5)", () => {
     const days = mergeDays([shift("2026-07-02", "locked"), shift("2026-07-03", "locked")], []);
-    const unblocked = oldestUnreconciled(days);
+    const unblocked = "2026-07-02";
     const [third, second] = days;
     expect(dayState(second!, { unblocked }).action?.reconcile).toBe(true);
     const blocked = dayState(third!, { unblocked });

@@ -7,7 +7,7 @@
 
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { BUSINESS_DATE, creditSales, CUSTOMER_2, CUSTOMER_ID, customers, dailyReport, moreCustomers, PREVIOUS_DATE, RECONCILED_DATE, SALESMAN_ID, SHIFT_ID, summaryPage, worksheet } from "./fixtures";
+import { BUSINESS_DATE, creditSales, CUSTOMER_2, CUSTOMER_ID, customers, dailyReport, moreCustomers, PREVIOUS_DATE, RECONCILED_DATE, SALESMAN_ID, SHIFT_ID, shiftPage, summaryPage, worksheet } from "./fixtures";
 import { adminResponses, cashResponses, creditResponses, Failure, reviewResponses, signedIn, summaryResponses, todayResponses } from "./mock";
 
 async function watch(page: Page) {
@@ -951,6 +951,41 @@ test("day review: a lock that lands before a refused reconcile leaves the reconc
   await expect(page.getByText("Day locked and reconciled.")).toHaveCount(0);
   await page.getByRole("button", { name: "Reconcile this day" }).click();
   await expect.poll(() => writes.map((write) => write.path)).toEqual([`/shifts/${SHIFT_ID}/lock`, "/daily-summaries", "/daily-summaries"]);
+});
+
+test("cash: a backlog longer than one page hides no day, and the oldest is settled first", async ({ page }) => {
+  // The owner's real books on 31 Dec 2026: settled to 3 Nov, entered to 24 Dec. 4 to 14 Nov vanished.
+  const days: string[] = [];
+  for (let day = Date.UTC(2026, 11, 24); day >= Date.UTC(2026, 8, 20); day -= 86_400_000) days.push(new Date(day).toISOString().slice(0, 10));
+  const shifts = days.map((date) => ({ ...shiftPage.items[1]!, id: `shift-${date}`, business_date: date, status: date <= "2026-11-03" ? "locked" : "closed" }));
+  await signedIn(page, {
+    role: "admin",
+    responses: {
+      ...cashResponses(),
+      "GET /shifts/current": new Failure(404, "NO_OPEN_SHIFT"),
+      "GET /shifts": (url: URL) => {
+        const from = Number(url.searchParams.get("cursor") ?? 0);
+        return { items: shifts.slice(from, from + 40), next_cursor: from + 40 < shifts.length ? String(from + 40) : null };
+      },
+      "GET /daily-summaries": {
+        truncated: true,
+        oldest_unreconciled: "2026-11-04",
+        items: days.filter((date) => date <= "2026-11-03").slice(0, 40).map((date) => ({ ...summaryPage.items[0]!, id: `sum-${date}`, business_date: date, is_finalised: true })),
+      },
+      "GET /reports/daily/2026-11-15": { ...dailyReport, business_date: "2026-11-15", cash: { ...dailyReport.cash, source: "computed" }, shifts: [{ ...dailyReport.shifts[0]!, status: "closed" }] },
+    },
+  });
+  await page.goto("/#/days");
+  for (let day = 3; day <= 16; day++) await expect(page.getByText(`${day} Nov 2026`, { exact: true })).toBeVisible();
+  // The 15th is not the first to settle, so its button only locks.
+  await page.goto("/#/days/2026-11-15");
+  await expect(page.getByRole("button", { name: "Lock this day" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lock and reconcile" })).toHaveCount(0);
+  await page.goto("/#/cash");
+  await expect(page.getByRole("button", { name: "Review and lock" }).first()).toBeVisible();
+  const first = await page.getByText("4 Nov 2026", { exact: true }).first().boundingBox();
+  const later = await page.getByText("5 Nov 2026", { exact: true }).first().boundingBox();
+  expect(first!.y).toBeLessThan(later!.y);
 });
 
 test("day review: a settled day older than the list is not offered for reconciling again (Phase 32)", async ({ page }) => {

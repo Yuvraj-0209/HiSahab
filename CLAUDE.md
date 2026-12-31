@@ -4029,6 +4029,12 @@ to occur on this specific project.
 - **Put a lock, or any final act, on a screen that does not show what it makes final.** Phase 32.
   Flagged expenses cannot be reviewed after a lock, and a shortfall booked after the reconcile is
   missing from the stored figure, so both are read above the button (§5.2, §6.7)
+- **Merge two paged lists past the end of either one, or work out "the oldest day waiting" from the
+  rows a client has loaded.** Past its last row a page knows nothing, and showing that as nothing is a
+  lie. On 31 December 2026 the day list held 40 shifts (back to 15 November) and the summaries (up to
+  3 November); eleven entered days between them appeared nowhere, and the 15th was offered for a lock
+  that is final. The server names the day (`SummaryPage.oldest_unreconciled`, the same function that
+  refuses `EARLIER_DAY_NOT_RECONCILED`), and the client loads shifts until it reaches it (§6.5)
 - "Improve" the schema mid-implementation without flagging it first
 
 **Do:**

@@ -630,3 +630,39 @@ async def test_role_floors(
         headers=auth_headers(manager),
     )
     assert manager_unfinalises.status_code == 403
+
+
+# --- the list names the oldest day still waiting -------------------------------------
+
+
+async def test_the_list_names_the_oldest_unreconciled_day_however_short_the_page(
+    client, make_user, settled_shift, auth_headers
+) -> None:
+    """The client's day list is a page, and a page cannot say what it left out.
+
+    Found on real data: with 40 shifts loaded back to 15 November and summaries up to the 3rd,
+    4 to 14 November appeared nowhere, and the 15th was offered as the day to settle first.
+    """
+    user_id = make_user("admin")
+    headers = auth_headers(user_id)
+    first = date(2026, 7, 1)
+    for offset in range(4):
+        settled_shift(user_id, first + timedelta(days=offset))
+    created = await _create(client, headers, day=first, opening_balance="1000.00")
+    assert created.status_code == 201, created.text
+
+    page = (await client.get("/api/v1/daily-summaries?limit=1", headers=headers)).json()
+
+    assert page["oldest_unreconciled"] == "2026-07-02"
+
+
+async def test_nothing_waiting_is_null(client, make_user, settled_shift, auth_headers) -> None:
+    user_id = make_user("admin")
+    headers = auth_headers(user_id)
+    empty = (await client.get("/api/v1/daily-summaries", headers=headers)).json()
+    assert empty["oldest_unreconciled"] is None
+
+    settled_shift(user_id, date(2026, 7, 1))
+    await _create(client, headers, day=date(2026, 7, 1), opening_balance="1000.00")
+    page = (await client.get("/api/v1/daily-summaries", headers=headers)).json()
+    assert page["oldest_unreconciled"] is None
