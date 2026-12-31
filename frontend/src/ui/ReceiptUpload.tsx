@@ -8,24 +8,36 @@
  * The server sniffs the content, refuses anything over 5 MB with 413, and answers an iPhone's
  * HEIC photo with a specific sentence telling the person which camera setting to change. That
  * sentence is shown verbatim: it is already the right one.
+ *
+ * The form must not save while a photo is on its way: the row would go without it. `onUploading`
+ * is required, not optional, so a new form cannot forget to ask.
  */
 
 import { useId, useState } from "react";
 import { CameraIcon, CheckCircleIcon } from "@phosphor-icons/react";
 import { uploadReceipt } from "../api/client";
+import { useSession } from "../app/session";
+import { preparePhoto } from "../lib/photo";
 import { reportFailure } from "./feedback";
+import { notify } from "./toast";
+
+/** Why a form's Save is disabled while `onUploading` says true. */
+export const UPLOADING_REASON = "Waiting for the photo to finish uploading.";
 
 export interface ReceiptUploadProps {
   shiftId: string;
   attachmentId: string | null;
   onUploaded: (attachmentId: string) => void;
+  /** True from the moment a photo is chosen until it is stored or has failed. Disable Save on it. */
+  onUploading: (uploading: boolean) => void;
   /** Set when a receipt is already attached and may not be swapped (§5.2, 409 ATTACHMENT_ALREADY_SET). */
   locked?: boolean;
   label?: string;
 }
 
-export function ReceiptUpload({ shiftId, attachmentId, onUploaded, locked = false, label = "Receipt" }: ReceiptUploadProps) {
+export function ReceiptUpload({ shiftId, attachmentId, onUploaded, onUploading, locked = false, label = "Receipt" }: ReceiptUploadProps) {
   const id = useId();
+  const { config } = useSession();
   const [busy, setBusy] = useState(false);
 
   if (locked) {
@@ -42,13 +54,22 @@ export function ReceiptUpload({ shiftId, attachmentId, onUploaded, locked = fals
   async function upload(file: File | undefined) {
     if (!file) return;
     setBusy(true);
+    onUploading(true);
     try {
-      const result = await uploadReceipt(file, shiftId);
+      const photo = await preparePhoto(file);
+      // Null means the config did not load: then the server alone decides, as it always does.
+      const limit = config?.max_upload_bytes ?? null;
+      if (limit !== null && photo.size > limit) {
+        notify.error("This photo is too large to upload. Take it again, or choose a smaller one.");
+        return;
+      }
+      const result = await uploadReceipt(photo, shiftId);
       onUploaded(result.attachment_id);
     } catch (error) {
       reportFailure(error);
     } finally {
       setBusy(false);
+      onUploading(false);
     }
   }
 
@@ -75,7 +96,12 @@ export function ReceiptUpload({ shiftId, attachmentId, onUploaded, locked = fals
           accept="image/jpeg,image/png"
           className="sr-only-text"
           disabled={busy}
-          onChange={(event) => void upload(event.target.files?.[0])}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            // Cleared so that choosing the SAME photo again after a failure is a change.
+            event.target.value = "";
+            void upload(file);
+          }}
         />
       </label>
     </div>

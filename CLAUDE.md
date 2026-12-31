@@ -1904,6 +1904,16 @@ about and test. KISS. Document this as a known trade-off, not an oversight.
 
 > **The upload takes no `Idempotency-Key`.** See §6.10's closing note for why.
 
+> **The phone shrinks a large photo before sending it, and the form waits for it.** December 2026.
+> Three uploads were abandoned after two to four and a half minutes, one of them 9.6 MB into a
+> file the server would have refused at 5 MB anyway. `frontend/src/lib/photo.ts` redraws anything
+> over 1 MB as a JPEG of at most 2400 px, and a receipt upload gives up after 60 seconds. Step 2's
+> checks are unchanged and still decide: the client's work is a courtesy, not a control.
+>
+> While a photo is on its way, Save is disabled. It used not to be, so an expense was refused for
+> a receipt the person had just taken, and a deposit or repayment, whose slip is optional, was
+> stored without it, permanently, since a slip cannot be added to one later.
+
 ### 7.3 Reading files back
 
 The bucket is **private**. Never make it public.
@@ -3800,6 +3810,11 @@ to occur on this specific project.
 - **Import `gsap` outside `frontend/src/motion/`.** That module applies
   `prefers-reduced-motion` once, for everything, and keeps each plugin in the chunk that uses
   it. A direct import skips both, and a structural test refuses it (Phase 24)
+- **Let a form save while its receipt is uploading.** `ReceiptUpload`'s `onUploading` is a required
+  prop for this reason; wire it to the Save button (§7.2)
+- **Remove `prepare_threshold: None` from the engine.** Production's `DATABASE_URL` is a transaction
+  pooler, and psycopg's automatic prepared statements collide across its clients: random 500s with
+  `DuplicatePreparedStatement`, on any query, that no local test on a direct connection shows (§16)
 - **Hardcode a colour in a component.** Use the semantic tokens (`surface`, `ink`, `accent`,
   `short`, `surplus`, `warning`, …). Phase 23 ships two palettes chosen by
   `prefers-color-scheme`, and a raw colour is correct in one of them at most. Red, green and

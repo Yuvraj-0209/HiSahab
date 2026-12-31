@@ -237,7 +237,7 @@ export function newIdempotencyKey(): string {
 export async function postMultipart<T>(
   path: string,
   fields: Record<string, string | Blob>,
-  { extraHeaders = {} }: { extraHeaders?: Record<string, string> } = {},
+  { extraHeaders = {}, timeoutMs }: { extraHeaders?: Record<string, string>; timeoutMs?: number } = {},
 ): Promise<T> {
   const form = new FormData();
   for (const [name, value] of Object.entries(fields)) form.append(name, value);
@@ -246,21 +246,30 @@ export async function postMultipart<T>(
   const token = getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
+  // AbortController rather than AbortSignal.timeout(), which older iPhones do not have.
+  const giveUp = new AbortController();
+  const timer = timeoutMs === undefined ? undefined : setTimeout(() => giveUp.abort(), timeoutMs);
   let response: Response;
+  let payload: unknown;
   try {
-    response = await fetch(`${BASE}${path}`, { method: "POST", headers, body: form });
+    response = await fetch(`${BASE}${path}`, { method: "POST", headers, body: form, signal: giveUp.signal });
+    payload = await parseBody(response);
   } catch (cause) {
     throw new NetworkError(cause);
+  } finally {
+    clearTimeout(timer);
   }
-  const payload = await parseBody(response);
   if (response.ok) return payload as T;
   throw toApiError(response.status, payload, "The upload failed.");
 }
 
+/** The form waits for its receipt, so a stalled upload must end rather than hold the form. */
+const RECEIPT_TIMEOUT_MS = 60_000;
+
 /** Upload a receipt (§7.2). No Idempotency-Key: an attachment is not a money record, and a
  * retried upload leaves an unlinked row §7.4's sweep reclaims within 24 hours. */
 export function uploadReceipt(file: File, shiftId: string): Promise<{ attachment_id: string }> {
-  return postMultipart("/uploads/receipt", { file, shift_id: shiftId });
+  return postMultipart("/uploads/receipt", { file, shift_id: shiftId }, { timeoutMs: RECEIPT_TIMEOUT_MS });
 }
 
 /**
