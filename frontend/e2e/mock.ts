@@ -116,7 +116,7 @@ export function reviewResponses({ flagged = 1, lock }: { flagged?: number; lock?
     "GET /salesman-shortfalls/outstanding": fixture.shortfallOutstanding,
     [`GET /shifts/${fixture.SHIFT_ID}`]: () => fixture.shift(day.status),
     "GET /shifts": () => ({ next_cursor: null, items: [fixture.shift(day.status)] }),
-    "GET /daily-summaries": () => ({ truncated: false, items: day.summary ? [day.summary] : [] }),
+    "GET /daily-summaries": () => ({ truncated: false, oldest_unreconciled: day.summary ? null : date, items: day.summary ? [day.summary] : [] }),
     [`GET /reports/daily/${date}`]: () => ({ ...fixture.dailyReport, shifts: [{ ...fixture.dailyReport.shifts[0]!, status: day.status }] }),
     "GET /expenses/flagged": () => ({
       next_cursor: null,

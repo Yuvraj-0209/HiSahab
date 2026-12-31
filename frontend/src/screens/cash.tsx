@@ -20,7 +20,6 @@ import type { Schemas } from "../api/types";
 import { ScreenTitle } from "../app/chrome";
 import { useGo } from "../app/navigation";
 import { useSession } from "../app/session";
-import { oldestUnreconciled } from "../lib/days";
 import { isNegative, isZero } from "../lib/money";
 import { satisfies } from "../lib/roles";
 import { businessDate } from "../lib/time";
@@ -43,7 +42,7 @@ export function CashScreen() {
   const forgetShift = useForgetShift();
   const shift = useApiQuery<Schemas["ShiftResponse"]>("/shifts/current", undefined, { absentOn: ["NO_OPEN_SHIFT"] });
   const outstanding = useApiQuery<Schemas["OutstandingReport"]>("/salesman-shortfalls/outstanding");
-  const { days, pending, error, refetch } = useDays();
+  const { days, unblocked, pending, error, refetch } = useDays();
   const { reconcile, busy, sheet } = useReconcile();
   const work = useRef<HTMLDivElement>(null);
   useArrival(work, Boolean(days));
@@ -66,7 +65,6 @@ export function CashScreen() {
     );
   }
 
-  const unblocked = oldestUnreconciled(days);
   // Unfinished days, oldest first. A day with an open shift is being typed in, not waiting.
   const needsYou = days
     .filter((day) => !(day.summary && day.summary.is_finalised))

@@ -7210,6 +7210,18 @@
             "title": "Items",
             "type": "array"
           },
+          "oldest_unreconciled": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Unreconciled"
+          },
           "truncated": {
             "title": "Truncated",
             "type": "boolean"
@@ -7217,7 +7229,8 @@
         },
         "required": [
           "items",
-          "truncated"
+          "truncated",
+          "oldest_unreconciled"
         ],
         "title": "SummaryPage",
         "type": "object"

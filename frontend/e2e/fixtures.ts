@@ -258,6 +258,7 @@ export const shiftPage: Schemas["ShiftPage"] = {
 
 export const summaryPage: Schemas["SummaryPage"] = {
   truncated: false,
+  oldest_unreconciled: PREVIOUS_DATE,
   items: [
     {
       id: "sum-sep30",

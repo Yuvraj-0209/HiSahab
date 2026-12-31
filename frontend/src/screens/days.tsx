@@ -20,16 +20,17 @@
  * answers OPENING_BALANCE_REQUIRED and only an admin can type what was in the locker.
  */
 
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { api, ApiError } from "../api/client";
-import { useApiQuery, useRefreshApi } from "../api/queries";
+import { apiKey, useApiQuery, useRefreshApi } from "../api/queries";
 import type { Schemas } from "../api/types";
 import { ScreenActions, ScreenTitle } from "../app/chrome";
 import { sharedSource, useGo } from "../app/navigation";
 import { useSession } from "../app/session";
-import { type Day, dayAct, type DayActKind, dayState, LIFECYCLE, mergeDays, oldestUnreconciled } from "../lib/days";
+import { type Day, dayAct, type DayActKind, dayState, knownDays, LIFECYCLE } from "../lib/days";
 import { format, varianceLabel } from "../lib/money";
 import { satisfies } from "../lib/roles";
 import { businessDate, todayAtOutlet } from "../lib/time";
@@ -50,8 +51,8 @@ type Summary = Schemas["app__api__v1__daily_summaries__SummaryResponse"];
 type Shift = Schemas["ShiftResponse"];
 export type MergedDay = Day<Shift, Summary>;
 
-/** How many days the hub and the list ask for in one go. */
-const PAGE = 40;
+/** Rows per request, not a limit on what is shown: `loadDays` keeps going. */
+const PAGE = 100;
 
 /** §13.20's provenance as a pill. Snapshot is the only settled state. */
 export const SOURCE_PILL: Record<string, PillKind> = { snapshot: "open", computed: "closed", no_trading: "neutral", unavailable: "review" };
@@ -62,19 +63,35 @@ const OPENING_SOURCE: Record<string, string> = {
   seeded: "seeded by an admin, the first day",
 };
 
-/** The two reads the merge needs, shared by this screen and the Cash hub. */
+/** Every day back to the oldest one still waiting, however long the backlog. The server names that
+ * day: it is the one §6.5 will accept next, and rows not yet loaded cannot say what they are. */
+async function loadDays() {
+  const page = (cursor?: string) => api.get<Schemas["ShiftPage"]>("/shifts", { limit: PAGE, cursor });
+  const [summaries, first] = await Promise.all([api.get<Schemas["SummaryPage"]>("/daily-summaries", { limit: PAGE }), page()]);
+  const unblocked = summaries.oldest_unreconciled;
+  const shifts: Shift[] = [...first.items];
+  let cursor = first.next_cursor;
+  while (cursor && unblocked && shifts[shifts.length - 1]!.business_date >= unblocked) {
+    const next = await page(cursor);
+    shifts.push(...next.items);
+    cursor = next.next_cursor;
+  }
+  const more = { moreShifts: Boolean(cursor), moreSummaries: summaries.truncated };
+  return { days: knownDays<Shift, Summary>(shifts, summaries.items, more), unblocked, older: more.moreShifts || more.moreSummaries };
+}
+
+/** Shared by the list, a day's own screen and the Cash hub. */
 export function useDays() {
-  const shifts = useApiQuery<Schemas["ShiftPage"]>("/shifts", { limit: PAGE });
-  const summaries = useApiQuery<Schemas["SummaryPage"]>("/daily-summaries", { limit: PAGE });
-  const days = useMemo(
-    () => (shifts.data && summaries.data ? mergeDays<Shift, Summary>(shifts.data.items, summaries.data.items) : null),
-    [shifts.data, summaries.data],
-  );
+  // Under the "api" prefix, so a write refetches it like every other read.
+  const query = useQuery({ queryKey: apiKey("/days (merged)"), queryFn: loadDays });
   return {
-    days,
-    pending: shifts.isPending || summaries.isPending,
-    error: shifts.error ?? summaries.error,
-    refetch: () => Promise.all([shifts.refetch(), summaries.refetch()]),
+    days: query.data?.days ?? null,
+    unblocked: query.data?.unblocked ?? null,
+    /** There are settled days further back than the list goes. */
+    older: query.data?.older ?? false,
+    pending: query.isPending,
+    error: query.error,
+    refetch: query.refetch,
   };
 }
 
@@ -251,7 +268,7 @@ export function WorklistCard({
 /* --- #/days ---------------------------------------------------------------------------- */
 
 export function DaysScreen() {
-  const { days, pending, error, refetch } = useDays();
+  const { days, unblocked, older, pending, error, refetch } = useDays();
   const list = useRef<HTMLDivElement>(null);
   useArrival(list, Boolean(days));
 
@@ -271,10 +288,9 @@ export function DaysScreen() {
       </>
     );
   }
-  const unblocked = oldestUnreconciled(days);
   return (
     <>
-      <ScreenTitle title="Days" subtitle={`${days.length} trading day${days.length === 1 ? "" : "s"}`} />
+      <ScreenTitle title="Days" subtitle={older ? `Back to ${businessDate(days[days.length - 1]?.business_date)}` : `${days.length} trading day${days.length === 1 ? "" : "s"}`} />
       <div className="flex flex-col gap-4">
         {days.length ? (
           <ListCard>
@@ -288,7 +304,8 @@ export function DaysScreen() {
           <Empty>No trading day has been entered yet.</Empty>
         )}
         <p className="text-footnote text-ink-muted">
-          Every date the outlet traded appears here, whether or not it has been reconciled. The {LIFECYCLE.join(", ")} strip says how far each one has got.
+          {older ? "Every day still waiting to be reconciled is here. Days older than this list are all reconciled." : "Every date the outlet traded appears here, whether or not it has been reconciled."} The{" "}
+          {LIFECYCLE.join(", ")} strip says how far each one has got.
         </p>
       </div>
     </>
@@ -308,9 +325,9 @@ export function DayScreen() {
   const refresh = useRefreshApi();
   const report = useApiQuery<Schemas["DailyReportResponse"]>(`/reports/daily/${date}`);
   const flagged = useApiQuery<Schemas["FlaggedExpensePage"]>("/expenses/flagged", { business_date: date, limit: 100 });
-  const { days, pending, error, refetch } = useDays();
+  const { days, unblocked, pending, error, refetch } = useDays();
   const listed = days?.find((day) => day.business_date === date)?.summary ?? null;
-  // The list stops at PAGE days. An older day that was settled is missing from it, and would read
+  // The list stops once every waiting day is in it. An older day that was settled is missing from it, and would read
   // as one never reconciled, so its own row is fetched -- only then, and only if it has one.
   const older = useApiQuery<Summary>(`/daily-summaries/${date}`, undefined, {
     enabled: days !== null && listed === null && report.data?.cash.source === "snapshot",
@@ -341,7 +358,6 @@ export function DayScreen() {
   const cash = r.cash;
   const summary = listed ?? older.data ?? null;
   const today = { business_date: date, shifts: r.shifts.map((shift) => ({ ...shift, business_date: date })), summary };
-  const unblocked = oldestUnreconciled(days);
   const state = dayState(today, { role: me.role, unblocked });
   const waiting = flagged.data?.items ?? [];
   const next = dayAct(today, { role: me.role, unblocked, flagged: waiting.length });

@@ -116,6 +116,10 @@ class SummaryResponse(BaseModel):
 class SummaryPage(BaseModel):
     items: list[SummaryResponse]
     truncated: bool
+    # The oldest date that traded and has no summary, over every day and not just this page.
+    # It is the only day §6.5 lets anybody reconcile next, and a page cannot show what it left
+    # out: a client working it out from the rows it had loaded once hid eleven real days.
+    oldest_unreconciled: date | None
 
 
 class SummaryCreate(BaseModel):
@@ -285,7 +289,12 @@ def list_summaries(
     )
     truncated = len(rows) > limit
     return SummaryPage(
-        items=[_to_response(row) for row in rows[:limit]], truncated=truncated
+        items=[_to_response(row) for row in rows[:limit]],
+        truncated=truncated,
+        # The rule that refuses EARLIER_DAY_NOT_RECONCILED, asked with no upper date.
+        oldest_unreconciled=cash_service.oldest_unreconciled_before(
+            db, outlet_id=actor.outlet_id, business_date=date.max
+        ),
     )
 
 

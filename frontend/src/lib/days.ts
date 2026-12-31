@@ -67,10 +67,23 @@ export function mergeDays<S extends DayShift, M extends DaySummary>(shifts: S[],
   return [...byDate.values()].sort((a, b) => (a.business_date < b.business_date ? 1 : a.business_date > b.business_date ? -1 : 0));
 }
 
-/** The oldest day that traded and has no summary, or null. Mirrors §6.5's server rule. */
-export function oldestUnreconciled(days: Day[]): string | null {
-  const pending = days.filter((day) => day.shifts.length > 0 && day.summary === null);
-  return pending.length ? (pending[pending.length - 1]?.business_date ?? null) : null;
+/**
+ * The days both lists can vouch for. Each list is a page, newest first, and past its last row it
+ * knows nothing -- which is not the same as nothing being there. Merging past that point showed
+ * 15 November followed by 3 November, with eleven entered days between them and no hint of it.
+ *
+ * Strictly newer than the last shift loaded, because a page can end halfway through a day.
+ */
+export function knownDays<S extends DayShift, M extends DaySummary>(
+  shifts: S[],
+  summaries: M[],
+  { moreShifts, moreSummaries }: { moreShifts: boolean; moreSummaries: boolean },
+): Day<S, M>[] {
+  const lastShift = moreShifts ? shifts[shifts.length - 1]?.business_date : undefined;
+  const lastSummary = moreSummaries ? summaries[summaries.length - 1]?.business_date : undefined;
+  return mergeDays(shifts, summaries).filter(
+    (day) => (lastShift === undefined || day.business_date > lastShift) && (lastSummary === undefined || day.business_date >= lastSummary),
+  );
 }
 
 export type DayKind = "open" | "closed" | "locked" | "review";
