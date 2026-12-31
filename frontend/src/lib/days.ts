@@ -97,7 +97,8 @@ export interface DayState {
 /**
  * Where a day stands, and the one act that would move it on. `action` is null when the day is
  * finished or waiting on somebody else -- never a button that would be refused. Every verb is a
- * promise about what will happen (§14): "Open the shift to lock it" navigates, it does not lock.
+ * promise about what will happen (§14): "Review and lock" opens the day's review, where the lock
+ * is (Phase 32).
  */
 export function dayState(day: Day, { role = "manager", unblocked = null }: { role?: string; unblocked?: string | null } = {}): DayState {
   const open = day.shifts.find((shift) => shift.status === "open");
@@ -120,7 +121,7 @@ export function dayState(day: Day, { role = "manager", unblocked = null }: { rol
       label: "Closed",
       kind: "closed",
       hint: "Entry is finished and figures can now only be corrected by reversal. An admin locks the shift to make it permanent.",
-      action: satisfies(role, "admin") && unlocked[0] ? { text: "Open the shift to lock it", path: `/shifts/${unlocked[0].id}` } : null,
+      action: satisfies(role, "admin") ? { text: "Review and lock", path: `/days/${day.business_date}`, primary: true } : null,
       blockedBy: null,
     };
   }
@@ -152,4 +153,45 @@ export function dayState(day: Day, { role = "manager", unblocked = null }: { rol
     action: satisfies(role, "admin") ? { text: "Open the day to finalise it", path: `/days/${day.business_date}` } : null,
     blockedBy: null,
   };
+}
+
+export type DayActKind = "lockAndReconcile" | "lock" | "reconcile" | "finalise";
+
+export interface DayAct {
+  kind: DayActKind;
+  text: string;
+  /** What pressing it settles, in a line. */
+  note: string;
+  /** Why it cannot be pressed yet, or null. The server enforces the same rule (§6.7, §8). */
+  waitingFor: string | null;
+}
+
+/**
+ * The one button on the day's review (Phase 32): the furthest this person can take the day now.
+ *
+ * Locking and reconciling are one press when both are possible, because an admin who has just
+ * reviewed the day means both. They stay two requests, in that order: each is complete on its own,
+ * so a failure between them leaves a locked, unreconciled day -- an ordinary state, with
+ * "Reconcile this day" as its next act.
+ */
+export function dayAct(day: Day, { role, unblocked, flagged }: { role: string; unblocked: string | null; flagged: number }): DayAct | null {
+  const isAdmin = satisfies(role, "admin");
+  if (day.shifts.some((shift) => shift.status === "open")) return null;
+  const inTurn = day.summary === null && (unblocked === null || unblocked === day.business_date);
+
+  if (day.shifts.some((shift) => shift.status !== "locked")) {
+    if (!isAdmin) return null;
+    return {
+      kind: inTurn ? "lockAndReconcile" : "lock",
+      text: inTurn ? "Lock and reconcile" : "Lock this day",
+      note: "Locking is final. After this, corrections are made as reversals.",
+      waitingFor: flagged === 0 ? null : flagged === 1 ? "Review the flagged expense first." : `Review the ${flagged} flagged expenses first.`,
+    };
+  }
+  if (day.summary === null) {
+    if (!day.shifts.length || !inTurn) return null;
+    return { kind: "reconcile", text: "Reconcile this day", note: "Stores this day's cash and carries the balance into the next.", waitingFor: null };
+  }
+  if (day.summary.is_finalised || !isAdmin) return null;
+  return { kind: "finalise", text: "Finalise this day", note: "Freezes the figures. If you counted the locker, record the count first.", waitingFor: null };
 }

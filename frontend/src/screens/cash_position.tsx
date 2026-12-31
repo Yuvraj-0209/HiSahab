@@ -214,7 +214,8 @@ function BookingControl({ position, onBook }: { position: Position; onBook: () =
   );
 }
 
-function BookingForm({ shiftId, position, onDone }: { shiftId: string; position: Position; onDone: () => void }) {
+/** Shared with the day's review (Phase 32), so a gap is booked where it is found. */
+export function BookingForm({ shiftId, position, onDone }: { shiftId: string; position: Position; onDone: () => void }) {
   const submission = useSubmission("POST", `/shifts/${shiftId}/shortfalls`);
   const refresh = useRefreshApi();
   // Pre-filled with the computed gap, and still editable (§5.2 stores both).

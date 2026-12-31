@@ -17,7 +17,8 @@
  * once for the component's lifetime (`useMemo` is only a performance hint and may recompute,
  * which would silently mint a new key mid-retry). A form mounts when its sheet opens and
  * unmounts when it closes, so **one sheet opening = one key**, every retry inside it reuses
- * the key, and opening the sheet again for the next entry gets a new one.
+ * the key, and opening the sheet again for the next entry gets a new one. A sheet that takes a
+ * run of entries (credit_sales.tsx) mounts a new form per entry, which is the same rule.
  */
 
 import { useRef, useState } from "react";

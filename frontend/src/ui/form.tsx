@@ -96,7 +96,7 @@ export function useForm<T extends FormValues>(initial: T): FormState<T> {
   );
 }
 
-const CONTROL =
+export const CONTROL =
   "field-control block h-12 w-full rounded-[var(--radius-control)] border border-hairline-strong bg-surface px-3.5 text-base text-ink " +
   "placeholder:text-ink-faint transition-[border-color,box-shadow] duration-150 " +
   "focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent-tint " +

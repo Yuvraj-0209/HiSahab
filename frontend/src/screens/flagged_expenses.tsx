@@ -9,7 +9,7 @@
  *
  * The whole backlog on one page was long and mixed days that have nothing to do with each other.
  * §4.7 says days are typed in after the fact, so a manager reviews them a day at a time anyway.
- * The page opens on the day named in `?date=` -- the lock error sends the shift's own date -- or,
+ * The page opens on the day named in `?date=` or,
  * failing that, the oldest day still waiting, which is where the oldest-first rule of §6.5 says
  * the work is.
  *
@@ -34,7 +34,7 @@ import { Amount } from "../ui/Amount";
 import { DateStrip } from "../ui/DateStrip";
 import { reportFailure } from "../ui/feedback";
 import { TextField, useForm } from "../ui/form";
-import { Button, Card, Empty, ErrorCard, ListRow, Notice, Pill, Skeleton } from "../ui/primitives";
+import { Button, Card, Empty, ErrorCard, ListRow, Pill, Skeleton } from "../ui/primitives";
 import { ReviewForm } from "../ui/ReviewExpense";
 import { Sheet } from "../ui/Sheet";
 
@@ -50,7 +50,6 @@ export function FlaggedExpensesScreen() {
   const today = todayAtOutlet();
   const [params, setParams] = useSearchParams();
   const requested = params.get("date");
-  const fromShift = params.get("shift");
   const requestedDate = requested && ISO_DATE.test(requested) && requested <= today ? requested : null;
 
   // Which way the last change of day went, so the list can arrive from that side. Null until a
@@ -122,7 +121,6 @@ export function FlaggedExpensesScreen() {
   for (const expense of items) {
     groups.set(expense.category_code, [...(groups.get(expense.category_code) ?? []), expense]);
   }
-  const settled = !list.isPlaceholderData && !list.isError;
   const weekday = businessDateWeekday(selected);
 
   return (
@@ -197,15 +195,6 @@ export function FlaggedExpensesScreen() {
             </Empty>
           )}
 
-          {settled && items.length === 0 && fromShift ? (
-            <Notice role="status">
-              Everything on this day is reviewed.{" "}
-              <button type="button" className="font-semibold underline" onClick={() => navigate(`/shifts/${fromShift}`)}>
-                Back to the shift
-              </button>{" "}
-              to lock it.
-            </Notice>
-          ) : null}
           {list.data?.next_cursor ? (
             <p className="text-footnote text-ink-muted">There are more flagged expenses on this day than this page lists.</p>
           ) : null}
