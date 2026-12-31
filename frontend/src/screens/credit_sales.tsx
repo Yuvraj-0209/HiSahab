@@ -34,7 +34,7 @@ import { reportFailure } from "../ui/feedback";
 import { SelectField, TextField, useForm } from "../ui/form";
 import { Button, ErrorCard, Pill, Skeleton } from "../ui/primitives";
 import { ReceiptButton } from "../ui/receipt";
-import { ReceiptUpload } from "../ui/ReceiptUpload";
+import { ReceiptUpload, UPLOADING_REASON } from "../ui/ReceiptUpload";
 import { isLive, ReversalBadge, ReversalForm } from "../ui/reversal";
 import { Sheet } from "../ui/Sheet";
 import { notify } from "../ui/toast";
@@ -193,6 +193,7 @@ function SaleForm({
     limit_override_reason: "",
   });
   const [attachmentId, setAttachmentId] = useState<string | null>(existing?.attachment_id ?? null);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const active = customers.filter((customer) => customer.is_active);
 
@@ -297,13 +298,13 @@ function SaleForm({
       {existing ? (
         <p className="text-footnote text-ink-muted">The receipt cannot be changed. Correct this sale with a reversal instead.</p>
       ) : (
-        <ReceiptUpload shiftId={shiftId} attachmentId={attachmentId} label="Receipt (required)" onUploaded={setAttachmentId} />
+        <ReceiptUpload shiftId={shiftId} attachmentId={attachmentId} label="Receipt (required)" onUploaded={setAttachmentId} onUploading={setUploading} />
       )}
       <Button
         variant="primary"
         block
-        disabled={busy || needsReceipt}
-        reason={needsReceipt ? "A receipt is required before this can be saved." : undefined}
+        disabled={busy || uploading || needsReceipt}
+        reason={uploading ? UPLOADING_REASON : needsReceipt ? "A receipt is required before this can be saved." : undefined}
         onClick={() => void submit()}
       >
         {busy ? "Saving…" : existing ? "Save" : "Record credit sale"}

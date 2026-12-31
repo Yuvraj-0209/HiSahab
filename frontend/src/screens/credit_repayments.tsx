@@ -26,7 +26,7 @@ import { SelectField, TextField, useForm } from "../ui/form";
 import { Button, Card, Empty, ErrorCard, ListRow, Skeleton } from "../ui/primitives";
 import { PlusIcon } from "@phosphor-icons/react";
 import { businessDate, todayAtOutlet } from "../lib/time";
-import { ReceiptUpload } from "../ui/ReceiptUpload";
+import { ReceiptUpload, UPLOADING_REASON } from "../ui/ReceiptUpload";
 import { isLive, ReversalBadge, ReversalForm } from "../ui/reversal";
 import { Sheet } from "../ui/Sheet";
 import { notify } from "../ui/toast";
@@ -162,6 +162,7 @@ function RepaymentForm({
     mode: existing?.mode ?? "",
   });
   const [attachmentId, setAttachmentId] = useState<string | null>(existing?.attachment_id ?? null);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function submit() {
@@ -237,9 +238,9 @@ function RepaymentForm({
       {existing ? (
         <p className="text-footnote text-ink-muted">The receipt cannot be changed.</p>
       ) : (
-        <ReceiptUpload shiftId={shiftId} attachmentId={attachmentId} label="Receipt (optional)" onUploaded={setAttachmentId} />
+        <ReceiptUpload shiftId={shiftId} attachmentId={attachmentId} label="Receipt (optional)" onUploaded={setAttachmentId} onUploading={setUploading} />
       )}
-      <Button variant="primary" block disabled={busy} onClick={() => void submit()}>
+      <Button variant="primary" block disabled={busy || uploading} reason={uploading ? UPLOADING_REASON : undefined} onClick={() => void submit()}>
         {busy ? "Saving…" : existing ? "Save" : "Record repayment"}
       </Button>
     </div>

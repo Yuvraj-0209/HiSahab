@@ -40,7 +40,7 @@ import { reportFailure } from "../ui/feedback";
 import { SelectField, TextField, useForm } from "../ui/form";
 import { Button, Card, Empty, ErrorCard, ListRow, Pill, SectionLabel, Skeleton, TruncationNotice } from "../ui/primitives";
 import { ReceiptButton } from "../ui/receipt";
-import { ReceiptUpload } from "../ui/ReceiptUpload";
+import { ReceiptUpload, UPLOADING_REASON } from "../ui/ReceiptUpload";
 import { ReviewForm } from "../ui/ReviewExpense";
 import { isLive, ReversalBadge, ReversalForm } from "../ui/reversal";
 import { Sheet } from "../ui/Sheet";
@@ -260,6 +260,7 @@ function ExpenseForm({
     paid_to: existing?.paid_to ?? "",
   });
   const [attachmentId, setAttachmentId] = useState<string | null>(existing?.attachment_id ?? null);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // §6.11's rule, as a warning. A null threshold (config failed to load) means "no client
@@ -342,6 +343,7 @@ function ExpenseForm({
         attachmentId={attachmentId}
         locked={Boolean(existing?.attachment_id)}
         onUploaded={(id) => setAttachmentId(id)}
+        onUploading={setUploading}
       />
       <p className={`text-footnote ${required && !attachmentId ? "text-short" : "text-ink-muted"}`}>
         {required
@@ -350,7 +352,7 @@ function ExpenseForm({
             : "A receipt is required for this expense: its category demands one, or the amount is over the threshold."
           : "No receipt is required for this expense, but you may attach one."}
       </p>
-      <Button variant="primary" block disabled={busy} onClick={() => void submit()}>
+      <Button variant="primary" block disabled={busy || uploading} reason={uploading ? UPLOADING_REASON : undefined} onClick={() => void submit()}>
         {busy ? "Saving…" : existing ? "Save" : "Record expense"}
       </Button>
     </div>

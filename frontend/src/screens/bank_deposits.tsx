@@ -17,7 +17,7 @@ import { reportFailure } from "../ui/feedback";
 import { TextField, useForm } from "../ui/form";
 import { Button, ErrorCard, Skeleton } from "../ui/primitives";
 import { ReceiptButton } from "../ui/receipt";
-import { ReceiptUpload } from "../ui/ReceiptUpload";
+import { ReceiptUpload, UPLOADING_REASON } from "../ui/ReceiptUpload";
 import { isLive, ReversalBadge, ReversalForm } from "../ui/reversal";
 import { Sheet } from "../ui/Sheet";
 import { notify } from "../ui/toast";
@@ -115,6 +115,7 @@ function DepositForm({ shiftId, existing, onDone }: { shiftId: string; existing:
   const refresh = useRefreshApi();
   const form = useForm({ amount: existing?.amount ?? "", bank_reference: existing?.bank_reference ?? "" });
   const [attachmentId, setAttachmentId] = useState<string | null>(existing?.attachment_id ?? null);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function submit() {
@@ -149,10 +150,10 @@ function DepositForm({ shiftId, existing, onDone }: { shiftId: string; existing:
       {existing ? (
         <p className="text-footnote text-ink-muted">The deposit slip cannot be changed once a deposit is recorded.</p>
       ) : (
-        <ReceiptUpload shiftId={shiftId} attachmentId={attachmentId} label="Deposit slip (optional)" onUploaded={setAttachmentId} />
+        <ReceiptUpload shiftId={shiftId} attachmentId={attachmentId} label="Deposit slip (optional)" onUploaded={setAttachmentId} onUploading={setUploading} />
       )}
       <p className="text-footnote text-ink-muted">The business date comes from the shift. It is never typed, so the two cannot drift.</p>
-      <Button variant="primary" block disabled={busy} onClick={() => void submit()}>
+      <Button variant="primary" block disabled={busy || uploading} reason={uploading ? UPLOADING_REASON : undefined} onClick={() => void submit()}>
         {busy ? "Saving…" : existing ? "Save" : "Record deposit"}
       </Button>
     </div>

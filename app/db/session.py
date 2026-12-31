@@ -24,6 +24,12 @@ _settings = get_settings()
 engine = create_engine(
     str(_settings.DATABASE_URL),
     pool_pre_ping=True,  # a dropped connection surfaces as a retry, not a 500
+    # Never create server-side prepared statements. In production DATABASE_URL is Supabase's
+    # transaction pooler, which lends one server connection to many clients in turn, so a
+    # statement psycopg prepared for one of them ("_pg3_0") collides with another's and the
+    # request fails with DuplicatePreparedStatement. None turns the feature off; 0 would mean
+    # "prepare immediately". See tests/test_db_pooler_safety.py.
+    connect_args={"prepare_threshold": None},
     future=True,
 )
 

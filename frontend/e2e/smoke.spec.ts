@@ -1183,3 +1183,69 @@ test("a manager is turned away from the Admin tab (§8)", async ({ page }) => {
   await page.goto("/#/admin/users");
   await expect(page).toHaveURL(/#\/today$/);
 });
+
+/* --- receipts: nothing is saved while its photo is still on the way ------------------------- */
+
+for (const { path, sheet, save } of [
+  { path: "expenses", sheet: "Record an expense", save: "Record expense" },
+  { path: "credit-sales", sheet: "Record udhaar", save: "Record credit sale" },
+  { path: "credit-repayments", sheet: "Record a repayment", save: "Record repayment" },
+  { path: "bank-deposits", sheet: "Record a deposit", save: "Record deposit" },
+]) {
+  test(`${path}: an oversized photo is shrunk on the phone, and Save waits for it`, async ({ page }) => {
+    const problems = await watch(page);
+    await signedIn(page, { responses: todayResponses("open") });
+    // The size that leaves the browser, read off the real FormData: a request's file parts are
+    // not reliably visible to Playwright.
+    await page.addInitScript(() => {
+      const send = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        const file = init?.body instanceof FormData ? init.body.get("file") : null;
+        if (file instanceof File) Object.assign(window, { sentPhoto: { size: file.size, type: file.type } });
+        return send(input, init);
+      };
+    });
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/v1/uploads/receipt", async (route) => {
+      await held;
+      await route.fulfill({ status: 201, json: { attachment_id: "a0000000-0000-4000-8000-000000000001" } });
+    });
+
+    await page.goto(`/#/shifts/${SHIFT_ID}/${path}`);
+    await page.getByRole("button", { name: "Add" }).click();
+    const dialog = page.getByRole("dialog", { name: sheet });
+    const button = dialog.getByRole("button", { name: save });
+
+    // Random noise is the worst case for a JPEG, so this is a genuinely heavy photograph.
+    const size = await dialog.locator("input[type=file]").evaluate(async (input: HTMLInputElement) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 2800;
+      canvas.height = 2100;
+      const context = canvas.getContext("2d")!;
+      const image = context.createImageData(canvas.width, canvas.height);
+      for (let at = 0; at < image.data.length; at += 65536) crypto.getRandomValues(image.data.subarray(at, at + 65536));
+      for (let at = 3; at < image.data.length; at += 4) image.data[at] = 255;
+      context.putImageData(image, 0, 0);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.98));
+      const chosen = new DataTransfer();
+      chosen.items.add(new File([blob!], "slip.jpg", { type: "image/jpeg" }));
+      input.files = chosen.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      return blob!.size;
+    });
+    expect(size).toBeGreaterThan(5_242_880);
+
+    await expect(dialog.getByText("Waiting for the photo to finish uploading.")).toBeVisible();
+    await expect(button).toBeDisabled();
+    await page.waitForFunction(() => "sentPhoto" in window);
+    const sent = await page.evaluate(() => (window as unknown as { sentPhoto: { size: number; type: string } }).sentPhoto);
+    expect(sent.type).toBe("image/jpeg");
+    expect(sent.size).toBeLessThan(5_242_880);
+
+    answer();
+    await expect(dialog.getByText("Receipt uploaded. Tap to replace it.")).toBeVisible();
+    await expect(button).toBeEnabled();
+    expect(problems).toEqual([]);
+  });
+}
