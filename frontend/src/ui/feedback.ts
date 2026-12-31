@@ -8,7 +8,7 @@
  * (§6.10). After a real answer from the server -- a 409, a 403 -- retrying would only repeat it.
  *
  * A refusal can instead carry a way OUT (Phase 30): `recover` maps an error code to a button.
- * The lock's `UNREVIEWED_EXPENSES_EXIST` is the case -- it is not a dead end but an instruction,
+ * Finalising out of turn is the case (`PRIOR_DAY_NOT_RECONCILED`) -- it is not a dead end but an instruction,
  * so the toast offers the screen where the instruction is carried out. The button navigates and
  * nothing more; the server still decides whether the retried act is allowed.
  */

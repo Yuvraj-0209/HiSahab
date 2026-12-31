@@ -63,7 +63,10 @@ export async function signedIn(page: Page, { role = "admin", responses = {} }: M
     if (key === "GET /client-config") return json(route, 200, fixture.clientConfig);
 
     if (request.method() !== "GET") {
-      writes.push({ method: request.method(), path, body: request.postDataJSON(), headers: request.headers() });
+      const headers = request.headers();
+      // A receipt upload is multipart, which has no JSON to record.
+      const body: unknown = headers["content-type"]?.startsWith("multipart/") ? null : request.postDataJSON();
+      writes.push({ method: request.method(), path, body, headers });
     }
     if (key in responses) {
       let answer = responses[key];
@@ -89,9 +92,49 @@ export function cashResponses(): Responses {
     "GET /reports/variance-alerts": fixture.alerts,
     "GET /salesman-shortfalls/outstanding": fixture.shortfallOutstanding,
     [`GET /salesman-shortfalls/${fixture.SALESMAN_ID}/ledger`]: fixture.shortfallLedger,
-    "GET /expenses/flagged": fixture.flaggedPage,
+    // Filtered by day, as the server does (Phase 30).
+    "GET /expenses/flagged": (url: URL) => {
+      const date = url.searchParams.get("business_date");
+      return { ...fixture.flaggedPage, items: fixture.flaggedPage.items.filter((row) => !date || row.business_date === date) };
+    },
     "GET /expenses/flagged/by-date": fixture.flaggedByDate,
-    [`GET /reports/daily/${fixture.PREVIOUS_DATE}`]: { ...fixture.dailyReport, business_date: fixture.PREVIOUS_DATE, shifts: [] },
+    [`GET /reports/daily/${fixture.PREVIOUS_DATE}`]: { ...fixture.dailyReport, business_date: fixture.PREVIOUS_DATE, shifts: [{ ...fixture.dailyReport.shifts[0]!, status: "locked" }] },
+  };
+}
+
+/** One closed day waiting on an admin: a flagged expense, then the lock, then the reconcile. The
+ * answers follow the writes, so a test can walk the whole review (Phase 32). */
+export function reviewResponses({ flagged = 1, lock }: { flagged?: number; lock?: Failure } = {}): Responses {
+  const date = fixture.BUSINESS_DATE;
+  const day = { waiting: flagged, status: "closed" as "closed" | "locked", summary: null as null | (typeof fixture.summaryPage.items)[number] };
+  const summary = (is_finalised: boolean) => ({
+    ...fixture.summaryPage.items[0]!, id: "sum-oct2", business_date: date, actual_counted: null, variance: null, is_finalised,
+  });
+  return {
+    ...todayResponses("closed"),
+    "GET /shifts/current": new Failure(404, "NO_OPEN_SHIFT"),
+    "GET /salesman-shortfalls/outstanding": fixture.shortfallOutstanding,
+    [`GET /shifts/${fixture.SHIFT_ID}`]: () => fixture.shift(day.status),
+    "GET /shifts": () => ({ next_cursor: null, items: [fixture.shift(day.status)] }),
+    "GET /daily-summaries": () => ({ truncated: false, items: day.summary ? [day.summary] : [] }),
+    [`GET /reports/daily/${date}`]: () => ({ ...fixture.dailyReport, shifts: [{ ...fixture.dailyReport.shifts[0]!, status: day.status }] }),
+    "GET /expenses/flagged": () => ({
+      next_cursor: null,
+      items: day.waiting
+        ? [{ id: "exp-2", shift_id: fixture.SHIFT_ID, business_date: date, category_id: "cat-2", category_code: "MAINTENANCE", amount: "1850.00", description: "Dispenser belt replaced" }]
+        : [],
+    }),
+    [`PATCH /shifts/${fixture.SHIFT_ID}/expenses/exp-2/review`]: () => {
+      day.waiting = 0;
+      return fixture.expenses.items[1];
+    },
+    [`PATCH /shifts/${fixture.SHIFT_ID}/lock`]: () => {
+      if (lock) return lock;
+      day.status = "locked";
+      return fixture.shift("locked");
+    },
+    "POST /daily-summaries": () => (day.summary = summary(false)),
+    [`PATCH /daily-summaries/${date}/finalise`]: () => (day.summary = summary(true)),
   };
 }
 

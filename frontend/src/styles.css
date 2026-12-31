@@ -664,6 +664,25 @@ html[data-nav="fade"]::view-transition-new(root) {
   }
 }
 
+/* The day review's act (Phase 32): it rides just above the tab bar while the day is read, and
+ * comes to rest at the end of the page. */
+.act-bar {
+  position: sticky;
+  bottom: calc(env(safe-area-inset-bottom) + 4.75rem);
+  z-index: 20;
+}
+
+/* A toast normally rests just above the tab bar, which is where the act bar rides. */
+body:has(.act-bar) .toasts {
+  bottom: calc(env(safe-area-inset-bottom) + 12.75rem);
+}
+
+@media (min-width: 640px) {
+  body:has(.act-bar) .toasts {
+    bottom: calc(env(safe-area-inset-bottom) + 9.75rem);
+  }
+}
+
 /* Sticky group labels (Phase 24 D4, primitives.tsx `SectionLabel sticky`). Pinned just under the
  * chrome on the page's own ground; the hairline appears only while the label is actually stuck,
  * through a scroll-state container query. Browsers without one simply show no hairline. */

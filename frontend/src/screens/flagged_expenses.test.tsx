@@ -95,16 +95,6 @@ describe("FlaggedExpensesScreen", () => {
     expect(screen.getByRole("radio", { name: "Tue 13 Oct" })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("offers the way back to the shift once its day is clear", () => {
-    renderAt("/expenses/flagged?date=2026-10-13&shift=abc");
-    expect(screen.getByRole("button", { name: "Back to the shift" })).toBeInTheDocument();
-  });
-
-  it("does not offer the way back when it was not reached from a lock", () => {
-    renderAt("/expenses/flagged?date=2026-10-13");
-    expect(screen.queryByRole("button", { name: "Back to the shift" })).not.toBeInTheDocument();
-  });
-
   it("gives every waiting row a Review button and shows its amount as sent", () => {
     rows = [expense("a", "2026-10-13", "Pump belt", "1500.00")];
     counts = { items: [{ business_date: "2026-10-13", count: 1, total_amount: "1500.00" }], oldest_business_date: "2026-10-13" };

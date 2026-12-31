@@ -147,7 +147,7 @@ function ShiftHeader({ shift }: { shift: Shift }) {
   const navigate = useGo();
   const queryClient = useQueryClient();
   const refresh = useRefreshApi();
-  const [busy, setBusy] = useState<"close" | "lock" | null>(null);
+  const [busy, setBusy] = useState<"close" | null>(null);
   const [reopening, setReopening] = useState(false);
   const [voiding, setVoiding] = useState(false);
   // Set by a successful void. The shift no longer exists, so every action on it is dead -- and a
@@ -155,26 +155,18 @@ function ShiftHeader({ shift }: { shift: Shift }) {
   const [voided, setVoided] = useState(false);
   const forgetShift = useForgetShift();
 
-  async function transition(action: "close" | "lock") {
+  async function close() {
     // No client-side pre-check of collections against sales (§6.8, §14). The server decides.
-    setBusy(action);
+    setBusy("close");
     try {
-      const updated = await api.patch<Shift>(`/shifts/${shift.id}/${action}`, {});
+      const updated = await api.patch<Shift>(`/shifts/${shift.id}/close`, {});
       queryClient.setQueryData(apiKey(`/shifts/${shift.id}`), updated);
       commitTick();
-      notify.success(action === "close" ? "Shift closed." : "Shift locked.");
+      notify.success("Shift closed.");
       await refresh();
       navigate(`/shifts/${shift.id}`, { replace: true });
     } catch (error) {
-      // Phase 30: a lock refused for unreviewed flagged expenses is an instruction, not a dead
-      // end, so the toast carries the way to the queue, already on this shift's day. `shift`
-      // lets that screen offer the way back once the day is clear.
-      reportFailure(error, undefined, undefined, {
-        UNREVIEWED_EXPENSES_EXIST: {
-          label: "Review expenses",
-          onClick: () => navigate(`/expenses/flagged?date=${shift.business_date}&shift=${shift.id}`),
-        },
-      });
+      reportFailure(error);
     } finally {
       setBusy(null);
     }
@@ -234,7 +226,7 @@ function ShiftHeader({ shift }: { shift: Shift }) {
               </Button>
             ) : null}
             {canClose ? (
-              <Button variant="primary" className={act} disabled={busy !== null || voided} onClick={() => void transition("close")}>
+              <Button variant="primary" className={act} disabled={busy !== null || voided} onClick={() => void close()}>
                 {busy === "close" ? "Closing…" : "Close shift"}
               </Button>
             ) : null}
@@ -243,8 +235,9 @@ function ShiftHeader({ shift }: { shift: Shift }) {
                 <Button className={act} disabled={busy !== null} onClick={() => setReopening(true)}>
                   Reopen shift
                 </Button>
-                <Button variant="primary" className={act} disabled={busy !== null} onClick={() => void transition("lock")}>
-                  {busy === "lock" ? "Locking…" : "Lock shift"}
+                {/* The lock lives on the day's review (Phase 32), beside everything it makes final. */}
+                <Button variant="primary" className={act} onClick={() => navigate(`/days/${shift.business_date}`)}>
+                  Review and lock
                 </Button>
               </>
             ) : null}

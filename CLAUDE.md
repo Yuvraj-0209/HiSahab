@@ -2858,6 +2858,40 @@ ahead — no empty modules for later phases.
     choosable so the centre never moves. A flagged row is reviewed in a sheet on the same
     screen, using the one `ReviewForm` the shift's expenses screen uses.
 
+    *(Phase 32 moved the lock itself onto the day's review, beside the flagged rows, so (a)'s
+    "Review expenses" toast is gone. The mechanism stays: finalising out of turn uses it.)*
+31. **Udhaar typed as a run** — no migration, no table, no endpoint, no business rule. Udhaar is
+    about 200 of this outlet's entries a week, all from a phone, and the form closed after each.
+
+    **(a) The customer is searched, not scrolled to.** `ui/CustomerSearch` matches every word of a
+    name in any order, or any part of a number plate however it is spaced. Nothing fuzzy, and
+    Enter alone never picks between two matches: a near miss is a debt on the wrong person.
+
+    **(b) "Save and add next" keeps the sheet open** by mounting a new form, so each sale is its
+    own submission with its own `Idempotency-Key` (§6.10). Nothing carries over.
+
+    **(c) Three fields, then the rest.** Customer, amount and receipt show; fuel, quantity and
+    vehicle wait behind "More details", which stays open for the run. An admin is asked for the
+    limit override's reason when the server refuses for the limit, or under "More details".
+    Every money rule is unchanged: one receipt per sale, the limit, a unit for every quantity.
+32. **One screen to settle a day** — no migration, no table, no endpoint, no business rule. An
+    admin locked the shift on one screen, was sent to another for flagged expenses, and found the
+    reconcile on a third. `#/days/{date}` now holds all of it (`screens/day_review.tsx`): the
+    flagged expenses with their receipts and a Review button, each shift's gap and booking, every
+    expense, udhaar, repayment, deposit and meter reading behind its total, the locker and the
+    fuel.
+
+    **(a) One button, always in reach,** holding the furthest act this person can take:
+    `dayAct()` in `lib/days.ts` decides. **"Lock and reconcile" is two requests in order**, not a
+    new endpoint: a lock that is refused stops there, and a reconcile that is refused leaves a
+    locked, unreconciled day, which is an ordinary state with its own next act. Finalising stays a
+    separate press, because an optional count comes between (§6.5).
+
+    **(b) The lock left the shift screen.** That screen offers "Review and lock", which opens the
+    day. A lock is final, so it belongs beside what it makes final.
+
+    **(c) Once a day is stored, the bar offers the next one waiting,** oldest first (§6.5).
+
 ---
 
 ## 12. Explicitly Out of Scope for V1
@@ -3989,6 +4023,12 @@ to occur on this specific project.
   person can press fails contrast, and the smoke suite waits for every node to reach full
   opacity. The date strip carries depth by scale and an edge mask, and uses opacity only on
   chips parked out of view (§14's motion rules)
+- **Clear a form to start the next entry in a run.** Phase 31. Mount a new one. One mounted form is
+  one submission with one `Idempotency-Key`; a cleared form keeps the old key, and the second sale
+  is refused or, if identical, silently answered with the first one's reply (§6.10)
+- **Put a lock, or any final act, on a screen that does not show what it makes final.** Phase 32.
+  Flagged expenses cannot be reviewed after a lock, and a shortfall booked after the reconcile is
+  missing from the stored figure, so both are read above the button (§5.2, §6.7)
 - "Improve" the schema mid-implementation without flagging it first
 
 **Do:**

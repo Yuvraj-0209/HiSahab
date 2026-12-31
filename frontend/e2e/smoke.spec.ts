@@ -5,10 +5,10 @@
  * console wording differs by browser and a missed match would make the check vacuous.
  */
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { CUSTOMER_2, CUSTOMER_ID, PREVIOUS_DATE, RECONCILED_DATE, SALESMAN_ID, SHIFT_ID, worksheet } from "./fixtures";
-import { adminResponses, cashResponses, creditResponses, Failure, signedIn, summaryResponses, todayResponses } from "./mock";
+import { BUSINESS_DATE, creditSales, CUSTOMER_2, CUSTOMER_ID, customers, dailyReport, moreCustomers, PREVIOUS_DATE, RECONCILED_DATE, SALESMAN_ID, SHIFT_ID, summaryPage, worksheet } from "./fixtures";
+import { adminResponses, cashResponses, creditResponses, Failure, reviewResponses, signedIn, summaryResponses, todayResponses } from "./mock";
 
 async function watch(page: Page) {
   const problems: string[] = [];
@@ -40,6 +40,8 @@ async function settle(page: Page) {
           // The date strip parks its out-of-window chips invisible on purpose (Phase 30); they are
           // aria-hidden and never read, so they are not an entrance to wait for.
           .filter((node) => node.closest(".date-strip-chip[data-d='far']") === null)
+          // A disabled button is dimmed for as long as it is disabled, not on its way in.
+          .filter((node) => node.closest("button:disabled") === null)
           .every((node) => getComputedStyle(node).opacity === "1") &&
         document
           .getAnimations()
@@ -348,7 +350,7 @@ test("today: a card opens its details from anywhere on it, not from a button at 
 test("a shift opened by its id is titled as that shift, not as Today (Phase 28 B6)", async ({ page }) => {
   await signedIn(page, { role: "admin", responses: todayResponses("closed") });
   await page.goto(`/#/shifts/${SHIFT_ID}`);
-  await expect(page.getByRole("button", { name: "Lock shift" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review and lock" })).toBeVisible();
   // A closed shift from last week is not "Today", and the tab title is what a reader sees first.
   await expect(page).toHaveTitle(/^Shift 1 · HiSahab$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Shift 1/);
@@ -680,10 +682,111 @@ test("credit sales: nothing can be saved without a receipt", async ({ page }) =>
   await page.goto(`/#/shifts/${SHIFT_ID}/credit-sales`);
   await page.getByRole("button", { name: "Add" }).click();
   const sheet = page.getByRole("dialog", { name: "Record udhaar" });
-  await expect(sheet.getByRole("button", { name: "Record credit sale" })).toBeDisabled();
+  await expect(sheet.getByRole("button", { name: "Save and add next" })).toBeDisabled();
+  await expect(sheet.getByRole("button", { name: "Save and finish" })).toBeDisabled();
   await expect(sheet.getByText("A receipt is required before this can be saved.")).toBeVisible();
-  // The admin-only override field is not offered to an attendant (§6.6).
+  // The admin-only override field is not offered to an attendant (§6.6), however far they look.
+  await sheet.getByRole("button", { name: "More details" }).click();
   await expect(sheet.getByLabel(/override reason/)).toHaveCount(0);
+});
+
+/** Attach a small photograph, as a phone's file picker would. */
+async function attachReceipt(sheet: Locator) {
+  await sheet.locator("input[type=file]").evaluate(async (input: HTMLInputElement) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 40;
+    canvas.getContext("2d")!.fillRect(0, 0, 40, 40);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg"));
+    const chosen = new DataTransfer();
+    chosen.items.add(new File([blob!], "slip.jpg", { type: "image/jpeg" }));
+    input.files = chosen.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await expect(sheet.getByText("Receipt uploaded. Tap to replace it.")).toBeVisible();
+}
+
+test("credit sales: a run of slips is entered without leaving the sheet, each its own submission (Phase 31)", async ({ page }) => {
+  const problems = await watch(page);
+  let uploads = 0;
+  const writes = await signedIn(page, {
+    role: "attendant",
+    responses: {
+      ...todayResponses("open"),
+      "GET /credit-customers": [...customers, ...moreCustomers],
+      "POST /uploads/receipt": () => ({ attachment_id: `receipt-${(uploads += 1)}` }),
+      [`POST /shifts/${SHIFT_ID}/credit-sales`]: { ...creditSales.items[0], amount: "1200.00" },
+    },
+  });
+  await page.goto(`/#/shifts/${SHIFT_ID}/credit-sales`);
+  await page.getByRole("button", { name: "Add" }).click();
+  const sheet = page.getByRole("dialog", { name: "Record udhaar" });
+
+  // The rarely used fields are out of the way until asked for.
+  await expect(sheet.getByLabel("Fuel (optional)")).toHaveCount(0);
+  await expect(sheet.getByLabel("Vehicle number (optional)")).toHaveCount(0);
+
+  await sheet.getByRole("combobox", { name: "Customer" }).fill("1204");
+  await sheet.getByRole("option", { name: /Bhullar Transport/ }).click();
+  await sheet.getByLabel("Amount").fill("1200.00");
+  await attachReceipt(sheet);
+  await expectAccessible(page);
+  await sheet.getByRole("button", { name: "Save and add next" }).click();
+
+  await expect(sheet.getByText("Saved Bhullar Transport, ₹1,200.00.")).toBeVisible();
+  // Nothing carries over: the wrong customer or a reused receipt is worse than typing it again.
+  await expect(sheet.getByRole("combobox", { name: "Customer" })).toHaveValue("");
+  await expect(sheet.getByLabel("Amount")).toHaveValue("");
+  await expect(sheet.getByText("A receipt is required before this can be saved.").first()).toBeVisible();
+
+  await sheet.getByRole("combobox", { name: "Customer" }).fill("sandhu");
+  await sheet.getByRole("option", { name: /Sandhu Dairy/ }).click();
+  await sheet.getByLabel("Amount").fill("650.50");
+  await attachReceipt(sheet);
+  await sheet.getByRole("button", { name: "Save and finish" }).click();
+  await expect(sheet).toHaveCount(0);
+
+  const sales = writes.filter((write) => write.path.endsWith("/credit-sales"));
+  expect(sales.map((write) => write.body)).toEqual([
+    { credit_customer_id: CUSTOMER_ID, amount: "1200.00", attachment_id: "receipt-1" },
+    { credit_customer_id: CUSTOMER_2, amount: "650.50", attachment_id: "receipt-2" },
+  ]);
+  // §6.10: two sales are two submissions. One key would replay the first and lose the second.
+  expect(new Set(sales.map((write) => write.headers["idempotency-key"])).size).toBe(2);
+  expect(problems).toEqual([]);
+});
+
+test("credit sales: a refused limit asks an admin for the reason, where they are (§6.6)", async ({ page }) => {
+  let refused = false;
+  const writes = await signedIn(page, {
+    role: "admin",
+    responses: {
+      ...todayResponses("open"),
+      "POST /uploads/receipt": { attachment_id: "receipt-1" },
+      [`POST /shifts/${SHIFT_ID}/credit-sales`]: () => {
+        if (refused) return creditSales.items[0];
+        refused = true;
+        return new Failure(409, "CREDIT_LIMIT_EXCEEDED");
+      },
+    },
+  });
+  await page.goto(`/#/shifts/${SHIFT_ID}/credit-sales`);
+  await page.getByRole("button", { name: "Add" }).click();
+  const sheet = page.getByRole("dialog", { name: "Record udhaar" });
+  await expect(sheet.getByLabel(/override reason/)).toHaveCount(0);
+  await sheet.getByRole("combobox", { name: "Customer" }).fill("bhullar");
+  await sheet.getByRole("option", { name: /Bhullar Transport/ }).click();
+  await sheet.getByLabel("Amount").fill("90000");
+  await attachReceipt(sheet);
+  await sheet.getByRole("button", { name: "Save and finish" }).click();
+
+  await sheet.getByLabel(/override reason/).fill("Owner agreed by phone");
+  await sheet.getByRole("button", { name: "Save and finish" }).click();
+  await expect(sheet).toHaveCount(0);
+  const sales = writes.filter((write) => write.path.endsWith("/credit-sales"));
+  expect(sales).toHaveLength(2);
+  expect(sales[1]?.body).toMatchObject({ limit_override_reason: "Owner agreed by phone" });
+  // The same sale, tried again: the key belongs to the submission (§6.10).
+  expect(sales[1]?.headers["idempotency-key"]).toBe(sales[0]?.headers["idempotency-key"]);
 });
 
 test("expenses: crossing the receipt threshold is warned about before the server refuses", async ({ page }) => {
@@ -778,6 +881,99 @@ test("cash: only the oldest unreconciled day can be reconciled, and reconciling 
   // Naturally idempotent by UNIQUE (outlet_id, business_date): no key (§6.10).
   expect(writes[0]?.headers["idempotency-key"]).toBeUndefined();
   expect(problems).toEqual([]);
+});
+
+test("day review: flagged expense, lock, reconcile and finalise without leaving the screen (Phase 32)", async ({ page }) => {
+  const problems = await watch(page);
+  const writes = await signedIn(page, { role: "admin", responses: reviewResponses() });
+  await page.goto("/#/cash");
+  await page.getByRole("button", { name: "Review and lock" }).click();
+  await expect(page).toHaveURL(new RegExp(`#/days/${BUSINESS_DATE}$`));
+
+  // What a reviewer needs is here: the gap, the flagged row, and every entry behind the totals.
+  await expect(page.getByText("₹500.00 · short")).toBeVisible();
+  await page.getByRole("button", { name: /^Udhaar given/ }).click();
+  await expect(page.getByText("Bhullar Transport").first()).toBeVisible();
+  const act = page.getByRole("button", { name: "Lock and reconcile" });
+  await expect(act).toBeDisabled();
+  await expect(page.getByText("Review the flagged expense first.")).toBeVisible();
+  await expectAccessible(page);
+
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Review expense" });
+  await sheet.getByLabel("Review note").fill("Bill seen");
+  await sheet.getByRole("button", { name: "Mark reviewed" }).click();
+  await expect(sheet).toHaveCount(0);
+
+  await act.click();
+  const finalise = page.getByRole("button", { name: "Finalise this day" });
+  await expect(finalise).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`#/days/${BUSINESS_DATE}$`));
+  // The message about the last act must not sit on top of the next one.
+  const toast = page.locator(".toasts").getByText("Day locked and reconciled.");
+  await expect(toast).toBeVisible();
+  await expect.poll(async () => {
+    const [message, button] = [await toast.boundingBox(), await finalise.boundingBox()];
+    return message && button ? message.y + message.height < button.y : false;
+  }).toBe(true);
+  await page.getByRole("button", { name: "Finalise this day" }).click();
+  await expect(page.getByText("This day is settled and its figures are frozen.")).toBeVisible();
+
+  expect(writes.map((write) => `${write.method} ${write.path}`)).toEqual([
+    `PATCH /shifts/${SHIFT_ID}/expenses/exp-2/review`,
+    `PATCH /shifts/${SHIFT_ID}/lock`,
+    "POST /daily-summaries",
+    `PATCH /daily-summaries/${BUSINESS_DATE}/finalise`,
+  ]);
+  expect(problems.filter((problem) => !problem.includes("404"))).toEqual([]); // NO_OPEN_SHIFT on the Cash tab
+});
+
+test("day review: a refused lock never goes on to reconcile (Phase 32)", async ({ page }) => {
+  const writes = await signedIn(page, {
+    role: "admin",
+    responses: reviewResponses({ flagged: 0, lock: new Failure(409, "UNREVIEWED_EXPENSES_EXIST") }),
+  });
+  await page.goto(`/#/days/${BUSINESS_DATE}`);
+  await page.getByRole("button", { name: "Lock and reconcile" }).click();
+  await expect(page.getByText("This shift has flagged expenses nobody has reviewed yet.").first()).toBeVisible();
+  expect(writes.map((write) => write.path)).toEqual([`/shifts/${SHIFT_ID}/lock`]);
+});
+
+test("day review: a lock that lands before a refused reconcile leaves the reconcile to press again (Phase 32)", async ({ page }) => {
+  const writes = await signedIn(page, {
+    role: "admin",
+    responses: { ...reviewResponses({ flagged: 0 }), "POST /daily-summaries": new Failure(409, "EARLIER_DAY_NOT_RECONCILED", "30 Sep traded and has no cash summary.") },
+  });
+  await page.goto(`/#/days/${BUSINESS_DATE}`);
+  await page.getByRole("button", { name: "Lock and reconcile" }).click();
+  // Never a claim of success, and never a second lock.
+  await expect(page.getByRole("button", { name: "Reconcile this day" })).toBeEnabled();
+  await expect(page.getByText("Day locked and reconciled.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Reconcile this day" }).click();
+  await expect.poll(() => writes.map((write) => write.path)).toEqual([`/shifts/${SHIFT_ID}/lock`, "/daily-summaries", "/daily-summaries"]);
+});
+
+test("day review: a settled day older than the list is not offered for reconciling again (Phase 32)", async ({ page }) => {
+  const old = "2026-07-04";
+  await signedIn(page, {
+    role: "admin",
+    responses: {
+      ...cashResponses(),
+      [`GET /reports/daily/${old}`]: { ...dailyReport, business_date: old, cash: { ...dailyReport.cash, source: "snapshot" }, shifts: [{ ...dailyReport.shifts[0]!, status: "locked" }] },
+      [`GET /daily-summaries/${old}`]: { ...summaryPage.items[0]!, business_date: old, is_finalised: true },
+    },
+  });
+  await page.goto(`/#/days/${old}`);
+  await expect(page.getByText("This day is settled and its figures are frozen.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Reconcile|Lock/ })).toHaveCount(0);
+});
+
+test("day review: a manager can review the day, and is not offered the lock (§8)", async ({ page }) => {
+  await signedIn(page, { role: "manager", responses: reviewResponses() });
+  await page.goto(`/#/days/${BUSINESS_DATE}`);
+  await expect(page.getByRole("button", { name: "Review", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Lock/ })).toHaveCount(0);
+  await expect(page.getByText("Only an admin can lock this day.")).toBeVisible();
 });
 
 /** Record what every view transition did. A transition the browser aborts -- a duplicate
@@ -1188,7 +1384,7 @@ test("a manager is turned away from the Admin tab (§8)", async ({ page }) => {
 
 for (const { path, sheet, save } of [
   { path: "expenses", sheet: "Record an expense", save: "Record expense" },
-  { path: "credit-sales", sheet: "Record udhaar", save: "Record credit sale" },
+  { path: "credit-sales", sheet: "Record udhaar", save: "Save and finish" },
   { path: "credit-repayments", sheet: "Record a repayment", save: "Record repayment" },
   { path: "bank-deposits", sheet: "Record a deposit", save: "Record deposit" },
 ]) {

@@ -3,8 +3,9 @@
  *
  * ## One day, one screen
  *
- * `#/days/{date}` merges the report (provenance, cash, fuel, expenses, shifts) with the
- * summary's acts (count, finalise). §13.20 stays visible: a `snapshot` day is what a manager was
+ * `#/days/{date}` merges the report (provenance, cash, fuel), every entry on its shifts
+ * (day_review.tsx) and every act that settles it: review a flag, book a gap, lock, reconcile,
+ * count, finalise (Phase 32). §13.20 stays visible: a `snapshot` day is what a manager was
  * TOLD, a `computed` day is an estimate that can still move, and the screen says which in words.
  *
  * ## expected_closing is stored, not recomputed (§5.2)
@@ -21,14 +22,14 @@
 
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
-import { CaretRightIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { api, ApiError } from "../api/client";
 import { useApiQuery, useRefreshApi } from "../api/queries";
 import type { Schemas } from "../api/types";
 import { ScreenActions, ScreenTitle } from "../app/chrome";
 import { sharedSource, useGo } from "../app/navigation";
 import { useSession } from "../app/session";
-import { type Day, dayState, LIFECYCLE, mergeDays, oldestUnreconciled } from "../lib/days";
+import { type Day, dayAct, type DayActKind, dayState, LIFECYCLE, mergeDays, oldestUnreconciled } from "../lib/days";
 import { format, varianceLabel } from "../lib/money";
 import { satisfies } from "../lib/roles";
 import { businessDate, todayAtOutlet } from "../lib/time";
@@ -43,7 +44,7 @@ import { Button, Card, Empty, ErrorCard, HeroFigure, ListCard, ListRow, Pill, ty
 import { Sheet } from "../ui/Sheet";
 import { notify } from "../ui/toast";
 import { commitTick } from "../motion/haptic";
-
+import { FlaggedCard, ShiftReview } from "./day_review";
 
 type Summary = Schemas["app__api__v1__daily_summaries__SummaryResponse"];
 type Shift = Schemas["ShiftResponse"];
@@ -87,14 +88,15 @@ export function useReconcile() {
   const [seeding, setSeeding] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  async function reconcile(date: string) {
+  /** `said` names what the press settled; from the day's own screen there is nowhere to go. */
+  async function reconcile(date: string, { said = "Day reconciled.", stay = false } = {}) {
     setBusy(date);
     try {
       await api.post("/daily-summaries", { business_date: date });
       commitTick();
-      notify.success("Day reconciled.");
+      notify.success(said);
       await refresh();
-      navigate(`/days/${date}`);
+      if (!stay) navigate(`/days/${date}`);
     } catch (error) {
       if (error instanceof ApiError && error.code === "OPENING_BALANCE_REQUIRED") setSeeding(date);
       else reportFailure(error);
@@ -234,9 +236,12 @@ export function WorklistCard({
               {busy ? "Reconciling…" : state.action.text}
             </Button>
           ) : null}
-          <Button variant="plain" block onClick={(event) => navigate(`/days/${day.business_date}`, { shared: sharedSource(event) })}>
-            Open the day
-          </Button>
+          {/* Unless the act above already goes there. */}
+          {state.action?.path === `/days/${day.business_date}` ? null : (
+            <Button variant="plain" block onClick={(event) => navigate(`/days/${day.business_date}`, { shared: sharedSource(event) })}>
+              Open the day
+            </Button>
+          )}
         </div>
       </Card>
     </div>
@@ -294,18 +299,28 @@ export function DaysScreen() {
 
 type Act = "count" | "unfinalise" | null;
 
+/** Everything needed to settle one day, on one screen (Phase 32). Read down, clear what is
+ * flagged, and press the one button at the foot: it always holds the furthest act available. */
 export function DayScreen() {
   const { businessDate: date = "" } = useParams();
   const { me } = useSession();
   const navigate = useGo();
   const refresh = useRefreshApi();
   const report = useApiQuery<Schemas["DailyReportResponse"]>(`/reports/daily/${date}`);
+  const flagged = useApiQuery<Schemas["FlaggedExpensePage"]>("/expenses/flagged", { business_date: date, limit: 100 });
   const { days, pending, error, refetch } = useDays();
+  const listed = days?.find((day) => day.business_date === date)?.summary ?? null;
+  // The list stops at PAGE days. An older day that was settled is missing from it, and would read
+  // as one never reconciled, so its own row is fetched -- only then, and only if it has one.
+  const older = useApiQuery<Summary>(`/daily-summaries/${date}`, undefined, {
+    enabled: days !== null && listed === null && report.data?.cash.source === "snapshot",
+  });
   const { reconcile, busy, sheet } = useReconcile();
   const [act, setAct] = useState<Act>(null);
-  const [finalising, setFinalising] = useState(false);
+  const [acting, setActing] = useState(false);
+  const [working, setWorking] = useState(false);
 
-  if (report.isPending || pending) {
+  if (report.isPending || older.isLoading || pending) {
     return (
       <>
         <ScreenTitle title="Day" subtitle={businessDate(date)} />
@@ -313,38 +328,85 @@ export function DayScreen() {
       </>
     );
   }
-  if (report.isError || error || !report.data || !days) {
+  if (report.isError || older.isError || error || !report.data || !days) {
     return (
       <>
         <ScreenTitle title="Day" subtitle={businessDate(date)} />
-        <ErrorCard error={report.error ?? error} onRetry={() => void Promise.all([report.refetch(), refetch()])} />
+        <ErrorCard error={report.error ?? older.error ?? error} onRetry={() => void Promise.all([report.refetch(), older.refetch(), refetch()])} />
       </>
     );
   }
 
   const r = report.data;
   const cash = r.cash;
-  const merged: MergedDay = days.find((day) => day.business_date === date) ?? { business_date: date, shifts: [], summary: null };
-  const summary = merged.summary;
-  const state = dayState(merged, { role: me.role, unblocked: oldestUnreconciled(days) });
+  const summary = listed ?? older.data ?? null;
+  const today = { business_date: date, shifts: r.shifts.map((shift) => ({ ...shift, business_date: date })), summary };
+  const unblocked = oldestUnreconciled(days);
+  const state = dayState(today, { role: me.role, unblocked });
+  const waiting = flagged.data?.items ?? [];
+  const next = dayAct(today, { role: me.role, unblocked, flagged: waiting.length });
   const isAdmin = satisfies(me.role, "admin");
+  const pressing = acting || busy === date;
+  // Once this day is stored, the next one that needs somebody: a backlog is walked, not hunted.
+  // Not one still being typed in, which is waiting on nobody here.
+  const following = summary
+    ? (days.find((day) => day.business_date === unblocked && day.business_date !== date && !day.shifts.some((shift) => shift.status === "open")) ?? null)
+    : null;
+  const priorUnfinalised = days.find((day) => day.business_date < date && day.summary && !day.summary.is_finalised);
 
-  async function finalise() {
-    setFinalising(true);
+  async function press(kind: DayActKind) {
+    if (kind === "reconcile") return reconcile(date, { stay: true });
+    setActing(true);
     try {
-      await api.patch(`/daily-summaries/${date}/finalise`, {});
-      commitTick();
-      notify.success("Day finalised.");
+      if (kind === "finalise") {
+        await api.patch(`/daily-summaries/${date}/finalise`, {});
+        commitTick();
+        notify.success("Day finalised.");
+        await refresh();
+        return;
+      }
+      for (const shift of today.shifts) {
+        if (shift.status !== "locked") await api.patch(`/shifts/${shift.id}/lock`, {});
+      }
+      if (kind === "lockAndReconcile") {
+        await reconcile(date, { said: "Day locked and reconciled.", stay: true });
+      } else {
+        commitTick();
+        notify.success("Day locked.");
+      }
+      // Also after a reconcile that was refused: the lock before it still stands.
       await refresh();
     } catch (failure) {
-      reportFailure(failure);
+      reportFailure(
+        failure,
+        undefined,
+        undefined,
+        priorUnfinalised
+          ? {
+              PRIOR_DAY_NOT_RECONCILED: {
+                label: `Open ${businessDate(priorUnfinalised.business_date)}`,
+                onClick: () => navigate(`/days/${priorUnfinalised.business_date}`),
+              },
+            }
+          : undefined,
+      );
+      // One of several shifts may have locked before the refusal, or a new flag appeared.
+      await refresh();
     } finally {
-      setFinalising(false);
+      setActing(false);
     }
   }
 
+  const footNote = next
+    ? (next.waitingFor ?? next.note)
+    : state.blockedBy
+      ? `Reconcile ${businessDate(state.blockedBy)} first: the opening balance chains from the day before.`
+      : state.label === "Closed"
+        ? "Only an admin can lock this day."
+        : null;
+
   return (
-    <>
+    <div>
       <ScreenTitle title="Day" subtitle={businessDate(r.business_date)} />
       <ScreenActions>
         <Button size="sm" onClick={() => navigate("/days")}>
@@ -352,26 +414,21 @@ export function DayScreen() {
         </Button>
       </ScreenActions>
 
-      <Arrive items="children" className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Where this day stands, and the one act that moves it on. */}
+      <Arrive items="children" className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <Card className="lg:col-span-2">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-footnote font-medium text-ink-muted">This day is</span>
-            <Pill kind={state.kind}>{state.label}</Pill>
-          </div>
-          <div className="mt-2">
-            <LifecycleStrip state={state} />
-          </div>
+          <LifecycleStrip state={state} />
           <p className="mt-2 text-footnote text-ink-muted">{state.hint}</p>
-          {state.blockedBy ? (
-            <p className="mt-2 text-footnote text-ink-muted">
-              Reconcile {businessDate(state.blockedBy)} first: the opening balance chains from the day before.
-            </p>
-          ) : null}
-          {state.action?.reconcile ? (
+          {state.action?.path && state.reached === 0 ? (
             <div className="mt-4">
-              <Button variant="primary" block disabled={busy === date} onClick={() => void reconcile(date)}>
-                {busy === date ? "Reconciling…" : state.action.text}
+              <Button variant="primary" block onClick={() => navigate(state.action?.path ?? "/today")}>
+                {state.action.text}
+              </Button>
+            </div>
+          ) : null}
+          {summary?.is_finalised && isAdmin ? (
+            <div className="mt-3">
+              <Button size="sm" onClick={() => setAct("unfinalise")}>
+                Unfinalise
               </Button>
             </div>
           ) : null}
@@ -387,20 +444,7 @@ export function DayScreen() {
           </Card>
         ) : null}
 
-        {/* Provenance, first and unmissable (§13.20). */}
-        <Card className="lg:col-span-2">
-          <span className="text-footnote font-medium text-ink-muted">These figures are</span>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <Pill kind={SOURCE_PILL[cash.source] ?? "neutral"}>{cash.source.replace("_", " ")}</Pill>
-            <span className="text-body text-ink">{describeSource(cash.source)}</span>
-          </div>
-          {cash.unavailable_reason ? (
-            <p className="mt-2 text-footnote text-ink-muted">
-              This day cannot be calculated: {cash.unavailable_reason}. Enter the missing rate and it will appear.
-            </p>
-          ) : null}
-          {cash.requires_review ? <p className="mt-2 text-footnote text-short">{cash.review_note ?? "Flagged for review."}</p> : null}
-        </Card>
+        <FlaggedCard query={flagged} shifts={r.shifts} />
 
         {/* §13.22: a backdated price makes the live breakdown disagree with the stored total. */}
         {r.breakdown_reconciles === false ? (
@@ -417,39 +461,82 @@ export function DayScreen() {
           </Card>
         ) : null}
 
-        <Card>
-          <HeroFigure label="Expected closing">
-            <Amount value={cash.expected_closing} absent="not known" />
-          </HeroFigure>
-          {cash.expected_closing === null && cash.source === "computed" ? (
-            <p className="mt-2 text-footnote text-ink-muted">
-              No earlier day has been reconciled, so there is no opening balance to carry from. An admin seeds the first one.
-            </p>
-          ) : null}
-          <div className="mt-3">
-            <Term label="Opening balance" value={cash.opening_balance} />
-            {cash.opening_balance_source ? (
-              <p className="pb-1 text-caption text-ink-muted">{OPENING_SOURCE[cash.opening_balance_source] ?? cash.opening_balance_source}</p>
-            ) : null}
-            <Term label="Metered fuel sales" value={cash.metered_fuel_sales} />
-            <Term label="Non-fuel sales" value={cash.non_fuel_sales_total} />
-            <Term label="Total sales" value={cash.total_sales} strong />
-            <Term label="Card" value={cash.card_total} />
-            <Term label="UPI" value={cash.upi_total} />
-            <Term label="Wallet" value={cash.wallet_total} />
-            <Term label="Udhaar issued" value={cash.credit_sales_total} />
-            <Term label="Udhaar settled on card or UPI" value={cash.card_upi_credit_repayments} />
-            <Term label="Cash repayments" value={cash.cash_credit_repayments} />
-            <Term label="Shortfall settlements" value={cash.cash_shortfall_settlements} />
-            <Term label="Cash expenses" value={cash.cash_expenses} />
-            <Term label="Bank deposits" value={cash.bank_deposits_total} />
-            <Term label="Shortfalls booked" value={cash.shortfalls_booked} />
-            <Term label="Counted" value={cash.actual_counted} absent="not counted" strong />
-            <VarianceRow value={cash.variance} />
-          </div>
-        </Card>
+        <div className="flex flex-col gap-4">
+          {r.shifts.length ? (
+            r.shifts.map((shift) => <ShiftReview key={shift.id} shift={shift} date={date} numbered={r.shifts.length > 1} />)
+          ) : (
+            <Empty>No shifts on this day.</Empty>
+          )}
+        </div>
 
         <div className="flex flex-col gap-4">
+          <Card>
+            <HeroFigure label="Expected in the locker at close">
+              <Amount value={cash.expected_closing} absent="not known" />
+            </HeroFigure>
+            {/* Provenance, beside the figure it is about (§13.20). */}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Pill kind={SOURCE_PILL[cash.source] ?? "neutral"}>{cash.source.replace("_", " ")}</Pill>
+              <span className="text-footnote text-ink-muted">{describeSource(cash.source)}</span>
+            </div>
+            {cash.unavailable_reason ? (
+              <p className="mt-2 text-footnote text-ink-muted">
+                This day cannot be calculated: {cash.unavailable_reason}. Enter the missing rate and it will appear.
+              </p>
+            ) : null}
+            {cash.expected_closing === null && cash.source === "computed" ? (
+              <p className="mt-2 text-footnote text-ink-muted">
+                No earlier day has been reconciled, so there is no opening balance to carry from. An admin seeds the first one.
+              </p>
+            ) : null}
+            <div className="mt-3">
+              <Term label="Opening balance" value={cash.opening_balance} />
+              {cash.opening_balance_source ? (
+                <p className="pb-1 text-caption text-ink-muted">{OPENING_SOURCE[cash.opening_balance_source] ?? cash.opening_balance_source}</p>
+              ) : null}
+              {working ? (
+                <>
+                  <Term label="Metered fuel sales" value={cash.metered_fuel_sales} />
+                  <Term label="Non-fuel sales" value={cash.non_fuel_sales_total} />
+                  <Term label="Total sales" value={cash.total_sales} strong />
+                  <Term label="Card" value={cash.card_total} />
+                  <Term label="UPI" value={cash.upi_total} />
+                  <Term label="Wallet" value={cash.wallet_total} />
+                  <Term label="Udhaar issued" value={cash.credit_sales_total} />
+                  <Term label="Udhaar settled on card or UPI" value={cash.card_upi_credit_repayments} />
+                  <Term label="Cash repayments" value={cash.cash_credit_repayments} />
+                  <Term label="Shortfall settlements" value={cash.cash_shortfall_settlements} />
+                </>
+              ) : null}
+              <Term label="Cash expenses" value={cash.cash_expenses} />
+              <Term label="Bank deposits" value={cash.bank_deposits_total} />
+              {working ? <Term label="Shortfalls booked" value={cash.shortfalls_booked} /> : null}
+              <Term label="Counted" value={cash.actual_counted} absent="not counted" strong />
+              <VarianceRow value={cash.variance} />
+            </div>
+            {/* Most of the working repeats the shift's own figures beside it, so it waits to be asked. */}
+            <button
+              type="button"
+              aria-expanded={working}
+              onClick={() => setWorking((value) => !value)}
+              className="pressable mt-1 flex min-h-11 items-center gap-1.5 text-callout font-medium text-accent"
+            >
+              {working ? "Hide the full working" : "Show the full working"}
+              <CaretDownIcon size={14} className={`transition-transform ${working ? "rotate-180" : ""}`} aria-hidden />
+            </button>
+            {/* A count needs a stored day to sit on: against nothing it would blur an absent
+             * figure with a zero one (§14). */}
+            {summary && !summary.is_finalised ? (
+              <div className="mt-4">
+                <Button block onClick={() => setAct("count")}>
+                  {summary.actual_counted === null ? "Record a count" : "Update the count"}
+                </Button>
+                <p className="mt-2 text-footnote text-ink-muted">Only if you counted the locker. Most days are never counted, and that is normal.</p>
+              </div>
+            ) : null}
+            {summary?.notes ? <p className="mt-3 text-callout text-ink">{summary.notes}</p> : null}
+          </Card>
+
           <Card>
             <SectionLabel>Fuel</SectionLabel>
             {r.fuel.length ? r.fuel.map((line) => <FuelRow key={line.fuel_type_id} line={line} />) : <Empty>Nothing was dispensed on this day.</Empty>}
@@ -465,98 +552,41 @@ export function DayScreen() {
             {/* §13.7's label, from the server, wherever profit is shown. */}
             <p className="mt-2 text-footnote text-ink-muted">{r.profit_basis}</p>
           </Card>
-
-          <Card>
-            <SectionLabel>Expenses</SectionLabel>
-            {Object.keys(r.expenses_by_category).length ? (
-              Object.entries(r.expenses_by_category).map(([code, amount]) => <ListRow key={code} label={code} value={<Amount value={amount as string} />} />)
-            ) : (
-              <Empty>No expenses on this day.</Empty>
-            )}
-            <div className="border-t border-hairline">
-              <ListRow label="Total" value={<Amount value={r.expenses_total} />} strong />
-            </div>
-          </Card>
-
-          <Card>
-            <SectionLabel>Shifts</SectionLabel>
-            {r.shifts.length ? (
-              r.shifts.map((shift) => (
-                <button
-                  key={shift.id}
-                  type="button"
-                  onClick={() => navigate(`/shifts/${shift.id}`)}
-                  className="pressable flex w-full items-center justify-between gap-3 border-b border-hairline py-3 text-left last:border-b-0"
-                >
-                  <span className="text-body text-ink">Shift {shift.sequence}</span>
-                  <span className="flex items-center gap-2">
-                    <Pill kind="neutral">{shift.status}</Pill>
-                    <CaretRightIcon size={16} className="text-ink-faint" aria-hidden />
-                  </span>
-                </button>
-              ))
-            ) : (
-              <Empty>No shifts on this day.</Empty>
-            )}
-          </Card>
         </div>
-
-        {/* The acts need a summary to exist: a day with none has never been reconciled, and a
-         * count field against nothing would blur an absent figure with a zero one (§14). */}
-        {summary ? (
-          <Card>
-            <SectionLabel>The count</SectionLabel>
-            <p className="text-footnote text-ink-muted">
-              The physical cash in the locker is what carries forward, not the theoretical figure, so a shortage stays visible instead of disappearing into tomorrow. Most days are never counted, and that is normal.
-            </p>
-            {!summary.is_finalised ? (
-              <div className="mt-4">
-                <Button block onClick={() => setAct("count")}>
-                  {summary.actual_counted === null ? "Record a count" : "Update the count"}
-                </Button>
-              </div>
-            ) : null}
-          </Card>
-        ) : null}
-
-        {summary?.notes ? (
-          <Card>
-            <p className="text-body text-ink">{summary.notes}</p>
-          </Card>
-        ) : null}
-
-        {summary && isAdmin ? (
-          <Card>
-            <SectionLabel>{summary.is_finalised ? "Finalised" : "Before you finalise"}</SectionLabel>
-            <ListRow label="Expected closing" value={<Amount value={summary.expected_closing} />} />
-            <ListRow label="Counted" value={<Amount value={summary.actual_counted} absent="not counted" />} />
-            <VarianceRow value={summary.variance} />
-            <div className="mt-4">
-              {summary.is_finalised ? (
-                <Button block onClick={() => setAct("unfinalise")}>
-                  Unfinalise
-                </Button>
-              ) : (
-                <Button variant="primary" block disabled={finalising} onClick={() => void finalise()}>
-                  {finalising ? "Finalising…" : "Finalise this day"}
-                </Button>
-              )}
-            </div>
-            <p className="mt-2 text-footnote text-ink-muted">
-              {summary.is_finalised
-                ? "Finalising is otherwise terminal. Unfinalising takes a mandatory reason and is audit-logged."
-                : "Every shift on this date must be locked first, and the previous day finalised: the opening balance chains from it."}
-            </p>
-          </Card>
-        ) : null}
       </Arrive>
+
+      {/* The act stays under the thumb while the day is read. */}
+      {next || footNote || following ? (
+        <div className="act-bar mt-4">
+          <div className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-hairline-strong bg-surface p-3 shadow-2 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+            {footNote ? <p className="text-footnote text-ink-muted">{footNote}</p> : null}
+            <div className="flex shrink-0 gap-2 sm:ml-auto">
+              {following ? (
+                <Button className="grow" onClick={() => navigate(`/days/${following.business_date}`)}>
+                  Next: {businessDate(following.business_date)}
+                </Button>
+              ) : null}
+              {!next && state.blockedBy ? (
+                <Button className="grow" onClick={() => navigate(`/days/${state.blockedBy}`)}>
+                  Open {businessDate(state.blockedBy)}
+                </Button>
+              ) : null}
+              {next ? (
+                <Button variant="primary" className="grow sm:min-w-[12rem]" disabled={pressing || next.waitingFor !== null} onClick={() => void press(next.kind)}>
+                  {pressing ? "Working…" : next.text}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {sheet}
       <Sheet open={act !== null} onClose={() => setAct(null)} title={act === "unfinalise" ? "Unfinalise day" : "Record the count"} subtitle={businessDate(date)}>
         {act === "count" && summary ? <CountForm date={date} summary={summary} onDone={() => setAct(null)} /> : null}
         {act === "unfinalise" ? <UnfinaliseForm date={date} onDone={() => setAct(null)} /> : null}
       </Sheet>
-    </>
+    </div>
   );
 }
 

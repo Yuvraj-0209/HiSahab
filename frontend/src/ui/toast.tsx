@@ -199,7 +199,7 @@ export function Toaster() {
   const host = document.getElementById("layers");
   if (!host) return null;
   return createPortal(
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-50 mx-auto flex max-w-md flex-col gap-2 px-4">
+    <div className="toasts pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-50 mx-auto flex max-w-md flex-col gap-2 px-4">
       {list.map((entry) => (
         <ToastCard key={entry.id} entry={entry} />
       ))}
