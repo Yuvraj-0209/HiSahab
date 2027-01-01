@@ -336,6 +336,12 @@ def make_user(engine: Engine) -> Iterator[Callable[..., UUID]]:
             # BOTH must go before `attachments` below -- credit_sales.attachment_id is NOT
             # NULL, so a surviving sale pins its receipt and the attachment delete fails.
             # Two passes each, reversals first, same shape as collections and expenses.
+            connection.execute(
+                text(
+                    "DELETE FROM non_fuel_sales WHERE credit_sale_id IN "
+                    "(SELECT id FROM credit_sales WHERE credit_customer_id = ANY(:ids))"
+                ).bindparams(ids=created)
+            )
             for table in ("credit_sales", "credit_repayments"):
                 for clause in (
                     "reverses_id IS NOT NULL AND (created_by = ANY(:ids) OR shift_id IN "
@@ -798,10 +804,18 @@ def make_shift(engine: Engine) -> Iterator[Callable[..., UUID]]:
                 ).bindparams(ids=created)
             )
             # Phase 9: and so do credit sales and repayments. Phase 10 adds four more.
+            connection.execute(
+                text(
+                    "DELETE FROM product_purchase_lines WHERE purchase_id IN "
+                    "(SELECT id FROM product_purchases WHERE shift_id = ANY(:ids))"
+                ).bindparams(ids=created)
+            )
             for _child_table in (
+                # Before credit_sales: a product line points at its slip (Phase 33).
+                "non_fuel_sales",
+                "product_purchases",
                 "credit_sales",
                 "credit_repayments",
-                "non_fuel_sales",
                 "bank_deposits",
                 "salesman_shortfalls",
                 "salesman_shortfall_settlements",
@@ -920,12 +934,14 @@ def clean_shifts(engine: Engine) -> Iterator[None]:
         # since credit_sales.attachment_id is NOT NULL and bank_deposits.attachment_id
         # would otherwise pin a receipt nothing can then delete.
         connection.execute(text("DELETE FROM nozzle_readings"))
+        connection.execute(text("DELETE FROM product_purchase_lines"))
         for _table in (
             "collections",
             "expenses",
+            "non_fuel_sales",
+            "product_purchases",
             "credit_sales",
             "credit_repayments",
-            "non_fuel_sales",
             "bank_deposits",
             "salesman_shortfalls",
             "salesman_shortfall_settlements",
@@ -1820,6 +1836,7 @@ def clean_credit(engine: Engine) -> Iterator[None]:
         connection.execute(
             text("ALTER TABLE audit_logs ENABLE TRIGGER trg_audit_logs_append_only")
         )
+        connection.execute(text("DELETE FROM non_fuel_sales WHERE credit_sale_id IS NOT NULL"))
         for table in ("credit_sales", "credit_repayments", "credit_opening_balances"):
             connection.execute(
                 text(f"DELETE FROM {table} WHERE reverses_id IS NOT NULL")
@@ -2098,3 +2115,68 @@ def clean_cash(engine: Engine) -> Iterator[None]:
             )
             connection.execute(text(f"DELETE FROM {_table}"))
         connection.execute(text("DELETE FROM daily_cash_summaries"))
+
+
+# --- Phase 33: shop stock -------------------------------------------------------------
+
+
+@pytest.fixture
+def clean_products(engine: Engine) -> Iterator[None]:
+    """Remove every shop-stock row a test created. `make_product` brings it in.
+
+    Tests that also use `make_shift`, `make_attachment` or `make_credit_customer` must list
+    `make_product` LAST: fixtures tear down in reverse, and these rows point at all three.
+    """
+    yield
+    with engine.begin() as connection:
+        for table in ("audit_logs", "product_prices"):
+            connection.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER trg_{table}_append_only"))
+        connection.execute(
+            text("DELETE FROM audit_logs WHERE table_name LIKE 'product%' OR table_name = 'non_fuel_sales'")
+        )
+        for statement in (
+            "DELETE FROM non_fuel_sales WHERE product_id IS NOT NULL AND reverses_id IS NOT NULL",
+            "DELETE FROM non_fuel_sales WHERE product_id IS NOT NULL",
+            "DELETE FROM product_counts",
+            "DELETE FROM product_purchase_lines",
+            "DELETE FROM product_purchases WHERE reverses_id IS NOT NULL",
+            "DELETE FROM product_purchases",
+            "DELETE FROM product_prices",
+            "DELETE FROM products",
+            "DELETE FROM idempotency_keys",
+        ):
+            connection.execute(text(statement))
+        for table in ("audit_logs", "product_prices"):
+            connection.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER trg_{table}_append_only"))
+
+
+@pytest.fixture
+def make_product(engine: Engine, make_user, clean_products) -> Callable[..., UUID]:
+    """A product, with a price from 1 January 2026 unless `price=None`."""
+    from app.core.config import get_settings
+
+    def _make(
+        *, name: str = "Engine oil", pack_size: str = "1 L", price: str | None = "400.00",
+        is_active: bool = True, low_stock_level: int | None = None, outlet_id: UUID | None = None,
+    ) -> UUID:
+        product_id = uuid4()
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO products (id, outlet_id, name, pack_size, is_active, low_stock_level) "
+                    "VALUES (:id, :outlet, :name, :pack, :active, :low)"
+                ).bindparams(
+                    id=product_id, outlet=outlet_id or get_settings().DEFAULT_OUTLET_ID,
+                    name=name, pack=pack_size, active=is_active, low=low_stock_level,
+                )
+            )
+            if price is not None:
+                connection.execute(
+                    text(
+                        "INSERT INTO product_prices (product_id, selling_price, effective_from, entered_by) "
+                        "VALUES (:id, CAST(:price AS numeric), '2026-01-01', :by)"
+                    ).bindparams(id=product_id, price=price, by=make_user("admin"))
+                )
+        return product_id
+
+    return _make

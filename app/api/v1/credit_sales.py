@@ -33,10 +33,21 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, condecimal
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    condecimal,
+    model_validator,
+)
 from sqlalchemy.orm import Session
 
 from app.api.deps import ShiftAccess, require_shift_access
+from app.api.v1.non_fuel_sales import NonFuelSaleResponse
+from app.api.v1.non_fuel_sales import _audit_snapshot as _line_snapshot
+from app.api.v1.non_fuel_sales import _to_response as _line_response
+from app.api.v1.product_sales import ProductLineIn
 from app.core import idempotency
 from app.core.audit import AuditAction
 from app.core.errors import AppError
@@ -44,10 +55,13 @@ from app.core.roles import Role, satisfies
 from app.core.shifts import ShiftStatus
 from app.db.session import get_db
 from app.models.attachment import Attachment
+from app.models.cash import NonFuelSale
 from app.models.credit import CreditSale
 from app.models.fuel import FuelType
+from app.models.product import Product
 from app.services import attachments as attachment_service
 from app.services import audit, credit as credit_service, pricing
+from app.services import products as product_service
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +109,11 @@ class CreditSaleResponse(BaseModel):
     reversal_reason: str | None
     is_reversed: bool
     created_at: str
+    # Phase 33 (§6.12). `amount` is the whole slip; it is these lines plus `other_amount`, which is
+    # the part an edit changes. Both worked out here, because §14 keeps the sum out of the client.
+    product_lines: list[NonFuelSaleResponse]
+    product_total: Decimal
+    other_amount: Decimal
 
 
 class CreditSaleCreate(BaseModel):
@@ -104,13 +123,24 @@ class CreditSaleCreate(BaseModel):
     # Required, unlike `ExpenseCreate.attachment_id`. §6.6's receipt control is
     # unconditional here, so its absence is a payload error rather than a business one.
     attachment_id: UUID
-    amount: MoneyValue
-    # Null = a non-fuel credit sale: a can of oil, a puncture repair (§5.2).
+    # The part of the slip that is **not** a product: the fuel, or a puncture repair. The oil is in
+    # `product_lines` and is priced here, so the slip's total is never typed (§3 rule 7).
+    amount: MoneyValue | None = None
+    product_lines: list[ProductLineIn] = Field(default_factory=list, max_length=50)
+    # Null = not fuel, or fuel whose type nobody chose. It never means oil (§14).
     fuel_type_id: UUID | None = None
     quantity: QuantityValue | None = None
     vehicle_number: str | None = Field(default=None, max_length=32)
     # §6.6's admin override. Supplying it as a non-admin is a 403, not a silent no-op.
     limit_override_reason: ReasonValue | None = None
+
+    @model_validator(mode="after")
+    def _something_was_sold(self) -> CreditSaleCreate:
+        if self.amount is None and not self.product_lines:
+            raise ValueError("A slip needs an amount or a product.")
+        if self.amount is None and (self.fuel_type_id or self.quantity):
+            raise ValueError("The fuel on this slip needs its amount.")
+        return self
 
 
 class CreditSaleUpdate(BaseModel):
@@ -128,6 +158,9 @@ class CreditSaleUpdate(BaseModel):
 
     `fuel_type_id` is absent too -- changing it would reinterpret `quantity`'s unit (§4.5),
     turning litres into kilograms without touching the number.
+
+    `amount` is the part that is not a product, as it is on create. A product line is corrected
+    through product_sales.py, which moves the slip's total with it (§6.12).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -141,7 +174,11 @@ class CreditSaleReversal(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reason: ReasonValue
+    # The part that is not a product, as everywhere in this module.
     replacement_amount: MoneyValue | None = None
+    # Required, even as an empty list, when a slip with products is replaced: silence could mean
+    # "the same oil" or "no oil", and one of those is wrong by the price of a bottle.
+    replacement_product_lines: list[ProductLineIn] | None = Field(default=None, max_length=50)
 
 
 class CreditSalePage(BaseModel):
@@ -159,7 +196,13 @@ class CreditSaleReversalResponse(BaseModel):
 # --- helpers -----------------------------------------------------------------
 
 
-def _to_response(row: CreditSale, *, is_reversed: bool = False) -> CreditSaleResponse:
+def _to_response(
+    row: CreditSale,
+    lines: list[tuple[NonFuelSale, Product]],
+    *,
+    is_reversed: bool = False,
+) -> CreditSaleResponse:
+    product_total = sum((line.amount for line, _ in lines), Decimal("0.00"))
     return CreditSaleResponse(
         id=row.id,
         shift_id=row.shift_id,
@@ -174,6 +217,11 @@ def _to_response(row: CreditSale, *, is_reversed: bool = False) -> CreditSaleRes
         reversal_reason=row.reversal_reason,
         is_reversed=is_reversed,
         created_at=row.created_at.isoformat(),
+        product_lines=[
+            _line_response(line, product, is_reversed=is_reversed) for line, product in lines
+        ],
+        product_total=product_total,
+        other_amount=row.amount - product_total,
     )
 
 
@@ -315,10 +363,11 @@ def list_credit_sales(
     reversed_ids = {row.reverses_id for row in rows if row.reverses_id is not None}
     truncated = len(rows) > _MAX_ROWS
     rows = rows[:_MAX_ROWS]
+    lines = product_service.lines_by_slip(db, [row.id for row in rows])
 
     return CreditSalePage(
         items=[
-            _to_response(row, is_reversed=row.id in reversed_ids) for row in rows
+            _to_response(row, lines[row.id], is_reversed=row.id in reversed_ids) for row in rows
         ],
         total=credit_service.credit_sales_total(db, shift_id=shift.id),
         truncated=truncated,
@@ -387,6 +436,15 @@ def create_credit_sale(
             db, customer_id=customer.id, business_date=shift.business_date
         )
 
+        # Priced before the limit is checked: the customer will owe the oil as well (§6.12).
+        product_lines = product_service.price_lines(
+            db,
+            outlet_id=shift.outlet_id,
+            on=shift.business_date,
+            lines=[line.line() for line in payload.product_lines],
+        )
+        slip_total = (payload.amount or Decimal("0.00")) + product_service.total_of(product_lines)
+
         # §6.6's limit, and the admin override. Checked before anything is written.
         if payload.limit_override_reason is not None:
             if not satisfies(actor.role, Role.admin):
@@ -400,7 +458,7 @@ def create_credit_sale(
                 )
         else:
             credit_service.check_credit_limit(
-                db, customer=customer, amount=payload.amount
+                db, customer=customer, amount=slip_total
             )
 
         # §7.2 step 6 / §5.3's one-attachment-one-live-row rule. Linked BEFORE the sale row
@@ -415,20 +473,21 @@ def create_credit_sale(
             )
         attachment_service.link(db, attachment=attachment, outlet_id=shift.outlet_id)
 
-        _warn_if_amount_diverges(
-            db,
-            shift=shift,
-            fuel_type_id=payload.fuel_type_id,
-            quantity=payload.quantity,
-            amount=payload.amount,
-        )
+        if payload.amount is not None:
+            _warn_if_amount_diverges(
+                db,
+                shift=shift,
+                fuel_type_id=payload.fuel_type_id,
+                quantity=payload.quantity,
+                amount=payload.amount,
+            )
 
         sale = CreditSale(
             shift_id=shift.id,
             credit_customer_id=customer.id,
             fuel_type_id=payload.fuel_type_id,
             quantity=payload.quantity,
-            amount=payload.amount,
+            amount=slip_total,
             vehicle_number=payload.vehicle_number,
             attachment_id=attachment.id,
             limit_override_reason=payload.limit_override_reason,
@@ -449,6 +508,22 @@ def create_credit_sale(
             # AuditAction has no `override` label and its labels are fixed at migration time.
             new_values=_audit_snapshot(sale),
         )
+        for row in product_service.add_sales(
+            db,
+            shift_id=shift.id,
+            lines=product_lines,
+            actor_id=actor.user.id,
+            credit_sale_id=sale.id,
+        ):
+            audit.record(
+                db,
+                outlet_id=shift.outlet_id,
+                table_name="non_fuel_sales",
+                record_id=row.id,
+                action=AuditAction.insert,
+                changed_by=actor.user.id,
+                new_values=_line_snapshot(row),
+            )
         db.commit()
         db.refresh(sale)
     except Exception:
@@ -459,7 +534,7 @@ def create_credit_sale(
         idempotency.discard(db, key=key, endpoint=endpoint, user_id=actor.user.id)
         raise
 
-    response = _to_response(sale)
+    response = _to_response(sale, product_service.lines_by_slip(db, [sale.id])[sale.id])
     body = jsonable_encoder(response)
     idempotency.store(
         db, key=key, endpoint=endpoint, user_id=actor.user.id, status_code=201, body=body
@@ -533,6 +608,10 @@ def update_credit_sale(
         )
 
     before = _audit_snapshot(sale)
+    lines = product_service.lines_by_slip(db, [sale.id])[sale.id]
+    product_total = sum((line.amount for line, _ in lines), Decimal("0.00"))
+    if changes.get("amount") is not None:
+        changes["amount"] += product_total
     for field, value in changes.items():
         # `quantity` and `vehicle_number` are nullable, so an explicit null clears them --
         # unlike `amount`, whose column is NOT NULL and whose Pydantic type already refuses
@@ -554,7 +633,7 @@ def update_credit_sale(
         shift=shift,
         fuel_type_id=sale.fuel_type_id,
         quantity=sale.quantity,
-        amount=sale.amount,
+        amount=sale.amount - product_total,
     )
 
     audit.record(
@@ -574,7 +653,7 @@ def update_credit_sale(
         "credit sale updated",
         extra={"credit_sale_id": str(sale.id), "fields": sorted(changes)},
     )
-    return _to_response(sale)
+    return _to_response(sale, lines)
 
 
 @router.post(
@@ -630,14 +709,68 @@ def reverse_credit_sale(
     try:
         original = _load_sale(db, shift.id, sale_id)
         before = _audit_snapshot(original)
+        old_lines = product_service.lines_by_slip(db, [original.id])[original.id]
+        if (
+            old_lines
+            and payload.replacement_amount is not None
+            and payload.replacement_product_lines is None
+        ):
+            raise AppError(
+                status_code=422,
+                code="REPLACEMENT_NEEDS_PRODUCT_LINES",
+                detail=(
+                    "This slip had products on it. Say which ones the corrected slip has, even "
+                    "if that is none."
+                ),
+            )
+        new_lines = product_service.price_lines(
+            db,
+            outlet_id=shift.outlet_id,
+            on=shift.business_date,
+            lines=[line.line() for line in payload.replacement_product_lines or []],
+            already_sold=frozenset(product.id for _, product in old_lines),
+        )
+        replacement_total = (
+            (payload.replacement_amount or Decimal("0.00")) + product_service.total_of(new_lines)
+            if payload.replacement_amount is not None or new_lines
+            else None
+        )
 
         reversal, replacement = credit_service.reverse_sale(
             db,
             original=original,
             reason=payload.reason,
             actor_id=actor.user.id,
-            replacement_amount=payload.replacement_amount,
+            replacement_amount=replacement_total,
+            replacement_is_all_products=payload.replacement_amount is None,
         )
+        # The oil goes with the slip it was sold on, in this transaction or not at all.
+        cancelled = product_service.cancel_slip_lines(
+            db, original=original, reversal=reversal, reason=payload.reason, actor_id=actor.user.id
+        )
+        added = (
+            product_service.add_sales(
+                db,
+                shift_id=shift.id,
+                lines=new_lines,
+                actor_id=actor.user.id,
+                credit_sale_id=replacement.id,
+            )
+            if replacement is not None
+            else []
+        )
+        for row, action in [(r, AuditAction.reversal) for r in cancelled] + [
+            (r, AuditAction.insert) for r in added
+        ]:
+            audit.record(
+                db,
+                outlet_id=shift.outlet_id,
+                table_name="non_fuel_sales",
+                record_id=row.id,
+                action=action,
+                changed_by=actor.user.id,
+                new_values=_line_snapshot(row) | {"reason": row.reversal_reason},
+            )
 
         audit.record(
             db,
@@ -670,10 +803,14 @@ def reverse_credit_sale(
         idempotency.discard(db, key=key, endpoint=endpoint, user_id=actor.user.id)
         raise
 
+    kept = [row.id for row in (reversal, replacement, original) if row is not None]
+    lines = product_service.lines_by_slip(db, kept)
     response = CreditSaleReversalResponse(
-        reversal=_to_response(reversal),
-        replacement=_to_response(replacement) if replacement is not None else None,
-        original=_to_response(original, is_reversed=True),
+        reversal=_to_response(reversal, lines[reversal.id]),
+        replacement=(
+            _to_response(replacement, lines[replacement.id]) if replacement is not None else None
+        ),
+        original=_to_response(original, lines[original.id], is_reversed=True),
     )
     body = jsonable_encoder(response)
     idempotency.store(

@@ -7,8 +7,8 @@
 
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { BUSINESS_DATE, creditSales, CUSTOMER_2, CUSTOMER_ID, customers, dailyReport, moreCustomers, PREVIOUS_DATE, RECONCILED_DATE, SALESMAN_ID, SHIFT_ID, shiftPage, summaryPage, worksheet } from "./fixtures";
-import { adminResponses, cashResponses, creditResponses, Failure, reviewResponses, signedIn, summaryResponses, todayResponses } from "./mock";
+import { BUSINESS_DATE, creditSales, CUSTOMER_2, CUSTOMER_ID, customers, dailyReport, moreCustomers, oilCounts, PREVIOUS_DATE, purchases, RECONCILED_DATE, SALESMAN_ID, SHIFT_ID, shiftPage, summaryPage, worksheet } from "./fixtures";
+import { adminResponses, cashResponses, creditResponses, Failure, reviewResponses, signedIn, stockResponses, summaryResponses, todayResponses } from "./mock";
 
 async function watch(page: Page) {
   const problems: string[] = [];
@@ -528,7 +528,7 @@ test("readings: an opening is confirmed by a deliberate act, and testing is an a
 for (const [name, path] of [
   ["collections", "collections"],
   ["expenses", "expenses"],
-  ["non-fuel sales", "non-fuel-sales"],
+  ["oil and other sales", "non-fuel-sales"],
   ["credit sales", "credit-sales"],
   ["credit repayments", "credit-repayments"],
   ["bank deposits", "bank-deposits"],
@@ -688,6 +688,141 @@ test("credit sales: nothing can be saved without a receipt", async ({ page }) =>
   // The admin-only override field is not offered to an attendant (§6.6), however far they look.
   await sheet.getByRole("button", { name: "More details" }).click();
   await expect(sheet.getByLabel(/override reason/)).toHaveCount(0);
+});
+
+/* --- shop stock (Phase 33) ------------------------------------------------------------------ */
+
+for (const [name, path] of [
+  ["lube stock", "/stock"],
+  ["count the shelf", "/stock/count"],
+  ["purchases", "/stock/purchases"],
+  ["one product's counts", "/stock/products/p-oil"],
+] as const) {
+  test(`renders: ${name}`, async ({ page }) => {
+    const problems = await watch(page);
+    await signedIn(page, { role: "manager", responses: stockResponses() });
+    await page.goto(`/#${path}`);
+    await expect(page.getByText("Engine oil 1 L").first()).toBeVisible();
+    await expectAccessible(page);
+    expect(problems).toEqual([]);
+  });
+}
+
+test("oil: a day's packs are typed in one go, and the total is the server's (§6.12)", async ({ page }) => {
+  const problems = await watch(page);
+  const writes = await signedIn(page, {
+    role: "attendant",
+    responses: { ...todayResponses("open"), [`POST /shifts/${SHIFT_ID}/product-sales`]: { items: [], total: "1190.00" } },
+  });
+  await page.goto(`/#/shifts/${SHIFT_ID}/non-fuel-sales`);
+  await page.getByRole("button", { name: "Add" }).click();
+  const sheet = page.getByRole("dialog", { name: "What sold" });
+  await expect(sheet.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+
+  await sheet.getByLabel("Engine oil 1 L, packs").fill("3");
+  await sheet.getByRole("button", { name: "One more Coolant 1 L" }).click();
+  await sheet.getByRole("button", { name: "Different price for Engine oil 1 L" }).click();
+  // Half an answer is refused here, on its own row, before anything is sent.
+  await sheet.getByLabel("Price each").fill("380");
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sheet.getByText("Say why the price was different: at least 3 characters.")).toBeVisible();
+  await expectAccessible(page);
+  await sheet.getByLabel("Why").fill("Old stock");
+  await sheet.getByRole("button", { name: "Save ₹1,190.00" }).click();
+  await expect(sheet).toHaveCount(0);
+
+  const saved = writes.filter((write) => write.path.endsWith("/product-sales"));
+  expect(saved.map((write) => write.body)).toEqual([
+    { lines: [{ product_id: "p-oil", quantity: 3, unit_price: "380", price_reason: "Old stock" }, { product_id: "p-coolant", quantity: 1 }] },
+  ]);
+  expect(saved[0]?.headers["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(problems).toEqual([]);
+});
+
+test("oil on udhaar is one slip, entered once (§6.12)", async ({ page }) => {
+  const problems = await watch(page);
+  const writes = await signedIn(page, {
+    role: "attendant",
+    responses: {
+      ...todayResponses("open"),
+      "POST /uploads/receipt": { attachment_id: "receipt-1" },
+      [`POST /shifts/${SHIFT_ID}/product-sales/preview`]: { product_total: "400.00", total: "5400.00" },
+      [`POST /shifts/${SHIFT_ID}/credit-sales`]: { ...creditSales.items[0], amount: "5400.00" },
+    },
+  });
+  await page.goto(`/#/shifts/${SHIFT_ID}/non-fuel-sales`);
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("button", { name: "Sold on udhaar" }).click();
+
+  const sheet = page.getByRole("dialog", { name: "Record udhaar" });
+  await sheet.getByRole("combobox", { name: "Customer" }).fill("bhullar");
+  await sheet.getByRole("option", { name: /Bhullar Transport/ }).click();
+  await sheet.getByRole("button", { name: "One more Engine oil 1 L" }).click();
+  await sheet.getByLabel("Fuel and anything else").fill("5000.00");
+  await expect(sheet.getByText("₹5,400.00")).toBeVisible();
+  await attachReceipt(sheet);
+  await expectAccessible(page);
+  await sheet.getByRole("button", { name: "Save and add next" }).click();
+
+  await expect(sheet.getByText("Saved Bhullar Transport, ₹5,400.00.")).toBeVisible();
+  // The oil stays open for the run, and empty: the last slip's bottle is not this one's.
+  await expect(sheet.getByLabel("Engine oil 1 L, packs")).toHaveValue("");
+  expect(writes.filter((write) => write.path.endsWith("/credit-sales")).map((write) => write.body)).toEqual([
+    { credit_customer_id: CUSTOMER_ID, attachment_id: "receipt-1", amount: "5000.00", product_lines: [{ product_id: "p-oil", quantity: 1 }] },
+  ]);
+  expect(problems).toEqual([]);
+});
+
+test("a shelf count is typed without being told what to expect (§6.12)", async ({ page }) => {
+  const problems = await watch(page);
+  const counted = { ...oilCounts.items[1]!, id: "ct-9" };
+  const writes = await signedIn(page, { role: "manager", responses: { ...stockResponses(), "POST /product-counts": { items: [counted] } } });
+  await page.goto("/#/stock/count");
+  await page.getByLabel("Engine oil 1 L, packs counted").fill("17");
+  // Its first count is its starting stock, so it asks what one cost before it will save.
+  await page.getByLabel("Gear oil 1 L, packs counted").fill("4");
+  await page.getByRole("button", { name: "Save 2 counts" }).click();
+  await expect(page.getByText("This is the first count, so say what one pack cost.")).toBeVisible();
+  await page.getByLabel("What one pack cost you").fill("310");
+  await expect(page.getByText(/should be|expected 1|missing/i)).toHaveCount(0);
+  await expectAccessible(page);
+
+  await page.getByRole("button", { name: "Save 2 counts" }).click();
+  await expect(page.getByText("Should be 18, counted 17 · cost ₹300.00")).toBeVisible();
+  await expect(page.getByText("1 missing")).toBeVisible();
+  await expect(page.getByText("Not explained")).toBeVisible();
+  expect(writes[0]?.body).toMatchObject({
+    lines: [
+      { product_id: "p-oil", counted_quantity: 17 },
+      { product_id: "p-gear", counted_quantity: 4, starting_unit_cost: "310" },
+    ],
+  });
+  expect(problems).toEqual([]);
+});
+
+test("a purchase says where the money came from, and is checked against its bill (§6.12)", async ({ page }) => {
+  const problems = await watch(page);
+  const writes = await signedIn(page, { role: "manager", responses: { ...stockResponses(), "POST /product-purchases": purchases.items[0] } });
+  await page.goto("/#/stock/purchases");
+  await page.getByRole("button", { name: "Record a purchase" }).click();
+  const sheet = page.getByRole("dialog", { name: "Record a purchase" });
+  await expect(sheet.getByRole("button", { name: "Record purchase" })).toBeDisabled();
+  await sheet.getByLabel("Paid from").selectOption("locker");
+  await sheet.getByLabel("Supplier").fill("Servo Depot");
+  await sheet.getByLabel("Product").selectOption("p-oil");
+  await sheet.getByLabel("Packs").fill("12");
+  await sheet.getByLabel("Line total with GST").fill("3600.10");
+  await expect(sheet.getByText("₹3,600.10")).toBeVisible();
+  await attachReceipt(sheet);
+  await expectAccessible(page);
+  await sheet.getByRole("button", { name: "Record purchase" }).click();
+  await expect(sheet).toHaveCount(0);
+  const saved = writes.filter((write) => write.path === "/product-purchases");
+  expect(saved.map((write) => write.body)).toEqual([
+    { supplier: "Servo Depot", attachment_id: "receipt-1", shift_id: SHIFT_ID, lines: [{ product_id: "p-oil", quantity: 12, line_cost: "3600.10" }] },
+  ]);
+  expect(saved[0]?.headers["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(problems).toEqual([]);
 });
 
 /** Attach a small photograph, as a phone's file picker would. */
@@ -1243,7 +1378,7 @@ test("summary: every share is the server's string, assigned and never computed (
 test("summary: the money-arrived card is gone, and quantity sits in the headline (Phase 26)", async ({ page }) => {
   await signedIn(page, { role: "manager", responses: summaryResponses() });
   await page.goto("/#/summary");
-  await expect(page.getByText("Non-fuel sales")).toBeVisible();
+  await expect(page.getByText("Oil and other sales", { exact: true })).toBeVisible();
   await expect(page.getByText("Litres sold")).toBeVisible();
   await expect(page.getByText("Kilograms sold")).toBeVisible();
   await expect(page.getByText("How the money arrived")).toHaveCount(0);
@@ -1313,6 +1448,7 @@ for (const [name, path] of [
   ["prices", "/#/admin/prices"],
   ["margins", "/#/admin/margins"],
   ["categories", "/#/admin/categories"],
+  ["products", "/#/admin/products"],
   ["customers", "/#/admin/customers"],
   ["shift templates", "/#/admin/shift-templates"],
   ["bank accounts", "/#/admin/bank-accounts"],

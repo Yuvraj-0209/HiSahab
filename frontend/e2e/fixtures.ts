@@ -96,6 +96,7 @@ export const creditSales: Schemas["CreditSalePage"] = {
       id: "cs-1", shift_id: SHIFT_ID, credit_customer_id: CUSTOMER_ID, fuel_type_id: null, quantity: null,
       amount: "19610.00", vehicle_number: "PB65AX1204", attachment_id: "att-1", limit_override_reason: null,
       reverses_id: null, reversal_reason: null, is_reversed: false, created_at: "2026-10-02T09:12:00Z",
+      product_lines: [], product_total: "0.00", other_amount: "19610.00",
     },
   ],
   total: "19610.00",
@@ -143,6 +144,7 @@ export const dayCash: Schemas["DayCashResponse"] = {
   cash_credit_repayments: "5000.00",
   cash_shortfall_settlements: "0.00",
   cash_expenses: "2090.00",
+  cash_stock_purchases: "0.00",
   bank_deposits_total: "0.00",
   shortfalls_booked: "0.00",
   expected_closing: "68720.45",
@@ -187,13 +189,74 @@ export const worksheet: Schemas["Worksheet"] = {
   ],
 };
 
+const plainSale = { product_id: null, product_name: null, pack_size: null, quantity: null, list_price: null, unit_price: null, price_reason: null, credit_sale_id: null };
+
 export const nonFuelSales: Schemas["NonFuelSalePage"] = {
   items: [
-    { id: "nf-1", shift_id: SHIFT_ID, amount: "480.00", description: "Engine oil, 1 L", reverses_id: null, reversal_reason: null, is_reversed: false },
+    {
+      id: "nf-2", shift_id: SHIFT_ID, amount: "1140.00", description: null, reverses_id: null, reversal_reason: null, is_reversed: false,
+      product_id: "p-oil", product_name: "Engine oil", pack_size: "1 L", quantity: 3, list_price: "400.00", unit_price: "380.00", price_reason: "Regular customer", credit_sale_id: null,
+    },
+    {
+      id: "nf-3", shift_id: SHIFT_ID, amount: "250.00", description: null, reverses_id: null, reversal_reason: null, is_reversed: false,
+      product_id: "p-coolant", product_name: "Coolant", pack_size: "1 L", quantity: 1, list_price: "250.00", unit_price: "250.00", price_reason: null, credit_sale_id: "cs-1",
+    },
+    { ...plainSale, id: "nf-1", shift_id: SHIFT_ID, amount: "480.00", description: "Puncture repairs", reverses_id: null, reversal_reason: null, is_reversed: false },
   ],
-  total: "480.00",
+  total: "1870.00",
   sales_basis: "added to total sales",
   truncated: false,
+};
+
+/* --- shop stock (Phase 33) --- */
+
+export const products: Schemas["ProductResponse"][] = [
+  { id: "p-oil", name: "Engine oil", pack_size: "1 L", low_stock_level: 6, is_active: true, price: "400.00" },
+  { id: "p-coolant", name: "Coolant", pack_size: "1 L", low_stock_level: null, is_active: true, price: "250.00" },
+  { id: "p-gear", name: "Gear oil", pack_size: "1 L", low_stock_level: null, is_active: true, price: null },
+];
+
+const oilCount: Schemas["CountResponse"] = {
+  id: "ct-2", product_id: "p-oil", product_name: "Engine oil", pack_size: "1 L", business_date: "2026-09-30", counted_quantity: 17, starting_unit_cost: null,
+  note: null, is_first: false, waiting: false, should_be: 18, missing: 1, missing_cost: "300.00",
+};
+
+export const stock: Schemas["StockRow"][] = [
+  { product_id: "p-oil", name: "Engine oil", pack_size: "1 L", is_active: true, on_shelf: 5, value: "1500.00", low_stock_level: 6, is_low: true, last_count: oilCount },
+  {
+    product_id: "p-coolant", name: "Coolant", pack_size: "1 L", is_active: true, on_shelf: -2, value: null, low_stock_level: null, is_low: false,
+    last_count: { ...oilCount, id: "ct-3", product_id: "p-coolant", product_name: "Coolant", should_be: 4, counted_quantity: 4, missing: 0, missing_cost: null },
+  },
+  { product_id: "p-gear", name: "Gear oil", pack_size: "1 L", is_active: true, on_shelf: null, value: null, low_stock_level: null, is_low: false, last_count: null },
+];
+
+export const countSheet: Schemas["SheetRow"][] = [
+  { product_id: "p-coolant", name: "Coolant", pack_size: "1 L", needs_cost: false, already_counted: true },
+  { product_id: "p-oil", name: "Engine oil", pack_size: "1 L", needs_cost: false, already_counted: false },
+  { product_id: "p-gear", name: "Gear oil", pack_size: "1 L", needs_cost: true, already_counted: false },
+];
+
+export const oilCounts: Schemas["CountPage"] = {
+  truncated: false,
+  items: [
+    { ...oilCount, id: "ct-4", business_date: "2026-10-05", counted_quantity: 5, waiting: true, should_be: null, missing: null, missing_cost: null },
+    oilCount,
+    { ...oilCount, id: "ct-1", business_date: "2026-09-01", counted_quantity: 10, starting_unit_cost: "300.00", is_first: true, should_be: null, missing: null, missing_cost: null },
+  ],
+};
+
+export const purchases: Schemas["PurchasePage"] = {
+  next_cursor: null,
+  items: [
+    {
+      id: "pu-1", business_date: BUSINESS_DATE, shift_id: SHIFT_ID, paid_from_locker: true, supplier: "Servo Depot", bill_reference: "SD-1182", total: "4500.30", attachment_id: "att-9",
+      lines: [
+        { product_id: "p-oil", product_name: "Engine oil", pack_size: "1 L", quantity: 12, line_cost: "3600.10" },
+        { product_id: "p-coolant", product_name: "Coolant", pack_size: "1 L", quantity: 6, line_cost: "900.20" },
+      ],
+      reverses_id: null, reversal_reason: null, is_reversed: false,
+    },
+  ],
 };
 
 export const categories: Schemas["ExpenseCategoryResponse"][] = [
@@ -275,6 +338,7 @@ export const summaryPage: Schemas["SummaryPage"] = {
       cash_credit_repayments: "0.00",
       cash_shortfall_settlements: "0.00",
       cash_expenses: "1780.00",
+      cash_stock_purchases: "0.00",
       bank_deposits_total: "0.00",
       shortfalls_booked: "0.00",
       expected_closing: "69210.00",
@@ -421,9 +485,9 @@ export const customerLedger: Schemas["app__api__v1__credit_customers__LedgerPage
   outstanding: "26510.00",
   truncated: false,
   items: [
-    { id: "lg-3", kind: "repayment", amount: "5000.00", balance_delta: "-5000.00", balance_after: "26510.00", business_date: BUSINESS_DATE, created_at: "2026-10-02T11:40:00Z", is_reversal: false, shift_id: SHIFT_ID },
-    { id: "lg-2", kind: "sale", amount: "19110.00", balance_delta: "19110.00", balance_after: "31510.00", business_date: BUSINESS_DATE, created_at: "2026-10-02T09:15:00Z", is_reversal: false, shift_id: SHIFT_ID },
-    { id: "lg-1", kind: "opening", amount: "12400.00", balance_delta: "12400.00", balance_after: "12400.00", business_date: "2026-07-01", created_at: "2026-08-29T10:00:00Z", is_reversal: false, shift_id: null },
+    { id: "lg-3", kind: "repayment", amount: "5000.00", balance_delta: "-5000.00", balance_after: "26510.00", business_date: BUSINESS_DATE, created_at: "2026-10-02T11:40:00Z", is_reversal: false, shift_id: SHIFT_ID, products: [] },
+    { id: "lg-2", kind: "sale", amount: "19110.00", balance_delta: "19110.00", balance_after: "31510.00", business_date: BUSINESS_DATE, created_at: "2026-10-02T09:15:00Z", is_reversal: false, shift_id: SHIFT_ID, products: ["Engine oil 1 L × 1"] },
+    { id: "lg-1", kind: "opening", amount: "12400.00", balance_delta: "12400.00", balance_after: "12400.00", business_date: "2026-07-01", created_at: "2026-08-29T10:00:00Z", is_reversal: false, shift_id: null, products: [] },
   ],
 };
 
@@ -460,12 +524,12 @@ export const statement: Schemas["StatementResponse"] = {
         {
           id: "sl-1", kind: "sale", period: "in_range", business_date: "2026-09-22", amount: "8400.00", fuel_display_name: "Diesel",
           quantity: "93.640", unit_of_measure: "litre", vehicle_number: "PB65AX1204", mode: null, shift_id: "shift-sep22",
-          bank_reference: null, bank_status: null, is_reversal: false, is_reversed: false, reversal_reason: null,
+          bank_reference: null, bank_status: null, is_reversal: false, is_reversed: false, reversal_reason: null, products: ["Engine oil 1 L × 1"],
         },
         {
           id: "sl-2", kind: "repayment", period: "since", business_date: BUSINESS_DATE, amount: "5000.00", fuel_display_name: null,
           quantity: null, unit_of_measure: null, vehicle_number: null, mode: "cash", shift_id: SHIFT_ID,
-          bank_reference: null, bank_status: null, is_reversal: false, is_reversed: false, reversal_reason: null,
+          bank_reference: null, bank_status: null, is_reversal: false, is_reversed: false, reversal_reason: null, products: [],
         },
       ],
     }),
@@ -477,7 +541,7 @@ export const statement: Schemas["StatementResponse"] = {
         {
           id: "sl-3", kind: "repayment", period: "in_range", business_date: "2026-09-29", amount: "10000.00", fuel_display_name: null,
           quantity: null, unit_of_measure: null, vehicle_number: null, mode: "bank_transfer", shift_id: null,
-          bank_reference: "UTR 4417", bank_status: "verified", is_reversal: false, is_reversed: false, reversal_reason: null,
+          bank_reference: "UTR 4417", bank_status: "verified", is_reversal: false, is_reversed: false, reversal_reason: null, products: [],
         },
       ],
     }),
@@ -593,6 +657,13 @@ export const summaryReport: Schemas["app__api__v1__reports__SummaryResponse"] = 
     },
   ],
   quantity_by_unit: { litre: "28135.200", kilogram: "1550.250" },
+  shop: {
+    products: [
+      { product_id: "p-oil", label: "Engine oil 1 L", quantity: 21, sales: "8360.00", cost: "6300.00", margin: "2060.00" },
+      { product_id: "p-gear", label: "Gear oil 1 L", quantity: 3, sales: "1350.00", cost: null, margin: null },
+    ],
+    sales: "9710.00", cost: null, margin: null, products_missing_cost: ["Gear oil 1 L"],
+  },
   card_total: "1404220.00",
   upi_total: "1003610.15",
   wallet_total: "0.00",

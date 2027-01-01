@@ -50,6 +50,7 @@ from app.services import (
     expenses as expense_service,
     readings as reading_service,
 )
+from app.services.purchases import cash_stock_purchases_total
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,7 @@ def append_reversal(
     carry: Sequence[str],
     replacement_amount: Decimal | None = None,
     replacement_values: dict[str, Any] | None = None,
+    reversal_values: dict[str, Any] | None = None,
     already_reversed_code: str,
     already_reversed_detail: str,
 ) -> tuple[Any, Any | None]:
@@ -130,6 +132,8 @@ def append_reversal(
         reversal_reason=reason,
         created_by=actor_id,
         **carried,
+        # Phase 33: a product line's quantity is negated beside its amount.
+        **(reversal_values or {}),
     )
     db.add(reversal)
     db.flush()
@@ -552,6 +556,7 @@ class DayTotals:
     cash_expenses: Decimal
     bank_deposits_total: Decimal
     shortfalls_booked: Decimal
+    cash_stock_purchases: Decimal
     incomplete: bool
 
     @property
@@ -612,6 +617,7 @@ def day_totals(db: Session, *, outlet_id: UUID, business_date: date) -> DayTotal
             "cash_expenses",
             "bank_deposits_total",
             "shortfalls_booked",
+            "cash_stock_purchases",
             "card_upi_credit_repayments",
         )
     }
@@ -631,6 +637,8 @@ def day_totals(db: Session, *, outlet_id: UUID, business_date: date) -> DayTotal
         totals["cash_expenses"] += position.cash_expenses
         totals["shortfalls_booked"] += position.shortfalls_booked
         totals["bank_deposits_total"] += bank_deposits_total(db, shift_id=shift.id)
+        # A locker matter, like a deposit: never in the salesman's accountable figure (Phase 33).
+        totals["cash_stock_purchases"] += cash_stock_purchases_total(db, shift_id=shift.id)
         incomplete = incomplete or position.incomplete
 
     return DayTotals(**totals, incomplete=incomplete)
@@ -644,6 +652,7 @@ def expected_closing(*, opening_balance: Decimal, totals: DayTotals) -> Decimal:
                          + cash_credit_repayments
                          + cash_shortfall_settlements
                          - cash_expenses
+                         - cash_stock_purchases
                          - bank_deposits
                          - shortfalls_booked
 
@@ -667,6 +676,7 @@ def expected_closing(*, opening_balance: Decimal, totals: DayTotals) -> Decimal:
         + totals.cash_credit_repayments
         + totals.cash_shortfall_settlements
         - totals.cash_expenses
+        - totals.cash_stock_purchases
         - totals.bank_deposits_total
         - totals.shortfalls_booked
     )

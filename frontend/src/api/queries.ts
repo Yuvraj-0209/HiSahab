@@ -6,6 +6,7 @@
  * client computing a total). A write never patches a figure into the cache by hand.
  */
 
+import { useEffect, useState } from "react";
 import { keepPreviousData, type QueryKey, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { api, ApiError, type Query } from "./client";
 
@@ -46,4 +47,24 @@ export function useApiQuery<T>(path: string, query?: Query, options: ApiQueryOpt
 export function useRefreshApi(): () => Promise<void> {
   const client = useQueryClient();
   return () => client.invalidateQueries({ queryKey: ["api"] });
+}
+
+/** What typed lines come to, from a `/preview` route that writes nothing (§14: never added up here).
+ *
+ * Null whenever the total on hand is not for exactly what is on screen: still typing, still asking,
+ * or refused. A button must never show a total for the lines as they were a tap ago. */
+export function useServerTotal<T>(path: string, body: unknown): T | null {
+  const wanted = body === null ? null : JSON.stringify(body);
+  const [settled, setSettled] = useState(wanted);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(wanted), 250);
+    return () => clearTimeout(timer);
+  }, [wanted]);
+  const total = useQuery<T>({
+    queryKey: ["preview", path, settled],
+    enabled: settled !== null,
+    retry: false,
+    queryFn: () => api.post<T>(path, JSON.parse(settled as string)),
+  });
+  return wanted !== null && wanted === settled ? (total.data ?? null) : null;
 }

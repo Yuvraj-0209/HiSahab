@@ -48,6 +48,8 @@ export const NEEDS_IDEMPOTENCY: readonly RegExp[] = [
   // Phase 16: the dated, shift-less form. Creates a money record, so it can duplicate on a retry.
   /^\/credit-repayments$/,
   /^\/shifts\/[^/]+\/non-fuel-sales$/,
+  /^\/shifts\/[^/]+\/product-sales$/,
+  /^\/product-purchases$/,
   /^\/shifts\/[^/]+\/bank-deposits$/,
   /^\/shifts\/[^/]+\/shortfalls$/,
   /^\/shifts\/[^/]+\/shortfall-settlements$/,
@@ -268,8 +270,8 @@ const RECEIPT_TIMEOUT_MS = 60_000;
 
 /** Upload a receipt (§7.2). No Idempotency-Key: an attachment is not a money record, and a
  * retried upload leaves an unlinked row §7.4's sweep reclaims within 24 hours. */
-export function uploadReceipt(file: File, shiftId: string): Promise<{ attachment_id: string }> {
-  return postMultipart("/uploads/receipt", { file, shift_id: shiftId }, { timeoutMs: RECEIPT_TIMEOUT_MS });
+export function uploadReceipt(file: File, about: { shift_id: string } | { business_date: string }): Promise<{ attachment_id: string }> {
+  return postMultipart("/uploads/receipt", { file, ...about }, { timeoutMs: RECEIPT_TIMEOUT_MS });
 }
 
 /**

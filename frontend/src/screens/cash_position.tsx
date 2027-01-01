@@ -110,7 +110,7 @@ export function CashPositionScreen() {
         <Card className="lg:col-span-2">
           <SectionLabel>How the accountable figure is built</SectionLabel>
           <Term label="Metered fuel sales" value={p.metered_fuel_sales} />
-          <Term label="Non-fuel sales" value={p.non_fuel_sales} />
+          <Term label="Oil and other sales" value={p.non_fuel_sales} />
           {/* §6.4's twelfth term: udhaar settled on the machine is inside card/UPI and is not a sale. */}
           <Term label="Udhaar settled on card or UPI" value={p.card_upi_credit_repayments} />
           <Divider>less what did not arrive as cash</Divider>

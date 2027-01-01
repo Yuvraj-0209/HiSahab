@@ -54,6 +54,8 @@ from app.services import credit as credit_service
 from app.services import expenses as expense_service
 from app.services import reporting
 from app.services import shifts as shift_service
+from app.services import stock as stock_service
+from app.services.products import label as product_label
 from app.services.reporting import AlertKind, DaySource
 
 router = APIRouter(tags=["reports"])
@@ -192,6 +194,7 @@ class DayCashResponse(BaseModel):
     cash_expenses: Decimal | None
     bank_deposits_total: Decimal | None
     shortfalls_booked: Decimal | None
+    cash_stock_purchases: Decimal | None
 
     is_finalised: bool
     requires_review: bool
@@ -330,6 +333,29 @@ class SummaryCreditResponse(BaseModel):
     basis: str = _CREDIT_BASIS
 
 
+class ShopLineResponse(BaseModel):
+    product_id: UUID
+    label: str
+    quantity: int
+    sales: Decimal
+    cost: Decimal | None
+    margin: Decimal | None
+
+
+class ShopResponse(BaseModel):
+    """What shop stock sold for and what those packs had cost, oldest first (§6.12).
+
+    `margin` is null when any product that sold has a sale with no known cost, with the products
+    named: a part added up as if it were the whole is §13.21's plausible-but-wrong total.
+    """
+
+    products: list[ShopLineResponse]
+    sales: Decimal
+    cost: Decimal | None
+    margin: Decimal | None
+    products_missing_cost: list[str]
+
+
 class SummaryTrendDayResponse(BaseModel):
     """One column of the trend chart. A thinner `RangeDayResponse` -- the dashboard plots the
     day and links to it, and the full per-day figures already have their own endpoint."""
@@ -378,6 +404,7 @@ class SummaryResponse(BaseModel):
     shortfalls_booked: Decimal
 
     credit: SummaryCreditResponse
+    shop: ShopResponse
 
     trend: list[SummaryTrendDayResponse]
 
@@ -515,10 +542,37 @@ def _cash_to_response(cash: reporting.DayCash) -> DayCashResponse:
         cash_expenses=cash.cash_expenses,
         bank_deposits_total=cash.bank_deposits_total,
         shortfalls_booked=cash.shortfalls_booked,
+        cash_stock_purchases=cash.cash_stock_purchases,
         is_finalised=cash.is_finalised,
         requires_review=cash.requires_review,
         review_note=cash.review_note,
         incomplete=cash.incomplete,
+    )
+
+
+def _shop(db: Session, *, outlet_id: UUID, date_from: date, date_to: date) -> ShopResponse:
+    lines = stock_service.shop_lines(
+        db, outlet_id=outlet_id, date_from=date_from, date_to=date_to
+    )
+    sales = sum((line.sales for line in lines), Decimal("0.00"))
+    unknown = [product_label(line.product) for line in lines if line.cost is None]
+    cost = None if unknown else sum((line.cost for line in lines), Decimal("0.00"))
+    return ShopResponse(
+        products=[
+            ShopLineResponse(
+                product_id=line.product.id,
+                label=product_label(line.product),
+                quantity=line.quantity,
+                sales=line.sales,
+                cost=line.cost,
+                margin=line.margin,
+            )
+            for line in lines
+        ],
+        sales=sales,
+        cost=cost,
+        margin=None if cost is None else sales - cost,
+        products_missing_cost=unknown,
     )
 
 
@@ -731,6 +785,7 @@ def read_summary(
         bank_deposits_total=cash.bank_deposits_total,
         shortfalls_booked=cash.shortfalls_booked,
         credit=credit,
+        shop=_shop(db, outlet_id=actor.outlet_id, date_from=start, date_to=end),
         trend=[
             SummaryTrendDayResponse(
                 business_date=day.business_date,

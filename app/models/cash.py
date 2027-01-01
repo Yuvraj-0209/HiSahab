@@ -99,6 +99,25 @@ class NonFuelSale(Base):
             "reverses_id IS NULL OR reverses_id <> id",
             name="ck_non_fuel_sales_reversal_not_self",
         ),
+        # Phase 33: a row is either an amount and a note, or a product line. Never half of each.
+        sa.CheckConstraint(
+            "(product_id IS NULL AND quantity IS NULL AND list_price IS NULL AND unit_price IS NULL "
+            "AND price_reason IS NULL AND credit_sale_id IS NULL) "
+            "OR (product_id IS NOT NULL AND quantity IS NOT NULL AND list_price > 0 "
+            "AND list_price IS NOT NULL AND unit_price > 0 AND unit_price IS NOT NULL)",
+            name="ck_non_fuel_sales_product_fields",
+        ),
+        sa.CheckConstraint(
+            "product_id IS NULL OR amount = quantity * unit_price",
+            name="ck_non_fuel_sales_product_amount",
+        ),
+        sa.CheckConstraint(
+            "product_id IS NULL OR unit_price = list_price "
+            "OR (price_reason IS NOT NULL AND price_reason ~ '[^[:space:]]')",
+            name="ck_non_fuel_sales_price_reason",
+        ),
+        sa.Index("ix_non_fuel_sales_product", "product_id"),
+        sa.Index("ix_non_fuel_sales_credit_sale", "credit_sale_id"),
         sa.Index("ix_non_fuel_sales_shift", "shift_id"),
     )
 
@@ -121,6 +140,19 @@ class NonFuelSale(Base):
     )
     amount: Mapped[Decimal] = _money()
     description: Mapped[str | None] = mapped_column(sa.Text(), nullable=True)
+    # Phase 33 (§5.2a). All null on a plain amount-and-note row, all set on a product line.
+    product_id: Mapped[UUID | None] = mapped_column(
+        sa.UUID(), sa.ForeignKey("products.id"), nullable=True
+    )
+    quantity: Mapped[int | None] = mapped_column(sa.Integer(), nullable=True)
+    # The normal price that day, and what was actually charged. Both, so a discount is visible.
+    list_price: Mapped[Decimal | None] = _money(nullable=True)
+    unit_price: Mapped[Decimal | None] = _money(nullable=True)
+    price_reason: Mapped[str | None] = mapped_column(sa.Text(), nullable=True)
+    # The udhaar slip this was sold on. Null means it was paid for.
+    credit_sale_id: Mapped[UUID | None] = mapped_column(
+        sa.UUID(), sa.ForeignKey("credit_sales.id"), nullable=True
+    )
 
 
 class BankDeposit(Base):
@@ -238,6 +270,10 @@ class DailyCashSummary(Base):
     # §6.4's newest term. Subtracted, so that a debt booked against a salesman is not also
     # counted as cash sitting in the locker.
     shortfalls_booked: Mapped[Decimal] = _money()
+    # §6.4's thirteenth, Phase 33: stock bought with locker cash. 0 on every earlier day, truly.
+    cash_stock_purchases: Mapped[Decimal] = mapped_column(
+        sa.Numeric(12, 2), nullable=False, server_default=sa.text("0")
+    )
 
     is_finalised: Mapped[bool] = mapped_column(
         sa.Boolean(), nullable=False, server_default=sa.text("false")

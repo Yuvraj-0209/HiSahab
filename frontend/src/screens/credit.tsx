@@ -202,6 +202,7 @@ export function CustomerLedgerScreen() {
                     <p className="text-footnote text-ink-muted">
                       {businessDate(entry.business_date)}
                       {entry.shift_id === null && entry.kind === "repayment" ? " · to the bank" : ""}
+                      {entry.products.length ? ` · ${entry.products.join(", ")}` : ""}
                     </p>
                   </div>
                   {entry.is_reversal ? <Pill kind="neutral">reversal</Pill> : null}

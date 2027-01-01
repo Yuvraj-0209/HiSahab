@@ -2,14 +2,15 @@
   "components": {
     "schemas": {
       "AlertKind": {
-        "description": "\u00a713.23's six kinds, each derived from a signal that is already stored.\n\nNothing here is persisted. An alerts table would be a second copy of facts that already\nexist -- `daily_cash_summaries.variance`, three `requires_review` flags and\n`shifts.status` -- free to drift from them, and \u00a714 already forbids a denormalised copy of\na figure for exactly that reason.",
+        "description": "\u00a713.23's seven kinds, each derived from a signal that is already stored.\n\nNothing here is persisted. An alerts table would be a second copy of facts that already\nexist -- `daily_cash_summaries.variance`, three `requires_review` flags and\n`shifts.status` -- free to drift from them, and \u00a714 already forbids a denormalised copy of\na figure for exactly that reason.",
         "enum": [
           "variance_exceeds_threshold",
           "day_not_reconciled",
           "summary_requires_review",
           "unreviewed_flagged_expenses",
           "reading_requires_review",
-          "open_shift_on_a_past_date"
+          "open_shift_on_a_past_date",
+          "stock_missing"
         ],
         "title": "AlertKind",
         "type": "string"
@@ -669,20 +670,38 @@
       },
       "Body_upload_receipt_api_v1_uploads_receipt_post": {
         "properties": {
+          "business_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Date"
+          },
           "file": {
             "contentMediaType": "application/octet-stream",
             "title": "File",
             "type": "string"
           },
           "shift_id": {
-            "format": "uuid",
-            "title": "Shift Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shift Id"
           }
         },
         "required": [
-          "file",
-          "shift_id"
+          "file"
         ],
         "title": "Body_upload_receipt_api_v1_uploads_receipt_post",
         "type": "object"
@@ -1254,6 +1273,305 @@
           "failed"
         ],
         "title": "ConfirmResponse",
+        "type": "object"
+      },
+      "CountBatch": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CountResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CountBatch",
+        "type": "object"
+      },
+      "CountCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/CountLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "business_date",
+          "lines"
+        ],
+        "title": "CountCreate",
+        "type": "object"
+      },
+      "CountLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "counted_quantity": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Counted Quantity",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "starting_unit_cost": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starting Unit Cost"
+          }
+        },
+        "required": [
+          "product_id",
+          "counted_quantity"
+        ],
+        "title": "CountLineIn",
+        "type": "object"
+      },
+      "CountPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CountResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "CountPage",
+        "type": "object"
+      },
+      "CountResponse": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "counted_quantity": {
+            "title": "Counted Quantity",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_first": {
+            "title": "Is First",
+            "type": "boolean"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
+          },
+          "missing_cost": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Cost"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "pack_size": {
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_name": {
+            "title": "Product Name",
+            "type": "string"
+          },
+          "should_be": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Should Be"
+          },
+          "starting_unit_cost": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starting Unit Cost"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "product_id",
+          "product_name",
+          "pack_size",
+          "business_date",
+          "counted_quantity",
+          "starting_unit_cost",
+          "note",
+          "is_first",
+          "waiting",
+          "should_be",
+          "missing",
+          "missing_cost"
+        ],
+        "title": "CountResponse",
+        "type": "object"
+      },
+      "CountUpdate": {
+        "additionalProperties": false,
+        "description": "A mistyped count is corrected in place: it is what somebody saw, not money (\u00a75.2a). Any\nchange to a figure needs a reason. A note explains one, so it does not.",
+        "properties": {
+          "business_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Date"
+          },
+          "counted_quantity": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counted Quantity"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "starting_unit_cost": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starting Unit Cost"
+          }
+        },
+        "title": "CountUpdate",
         "type": "object"
       },
       "CreditCustomerCreate": {
@@ -1841,6 +2159,9 @@
               {
                 "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
             ],
             "title": "Amount"
@@ -1880,6 +2201,14 @@
             ],
             "title": "Limit Override Reason"
           },
+          "product_lines": {
+            "items": {
+              "$ref": "#/components/schemas/ProductLineIn"
+            },
+            "maxItems": 50,
+            "title": "Product Lines",
+            "type": "array"
+          },
           "quantity": {
             "anyOf": [
               {
@@ -1911,8 +2240,7 @@
         },
         "required": [
           "credit_customer_id",
-          "attachment_id",
-          "amount"
+          "attachment_id"
         ],
         "title": "CreditSaleCreate",
         "type": "object"
@@ -1997,6 +2325,23 @@
             ],
             "title": "Limit Override Reason"
           },
+          "other_amount": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Other Amount",
+            "type": "string"
+          },
+          "product_lines": {
+            "items": {
+              "$ref": "#/components/schemas/NonFuelSaleResponse"
+            },
+            "title": "Product Lines",
+            "type": "array"
+          },
+          "product_total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Product Total",
+            "type": "string"
+          },
           "quantity": {
             "anyOf": [
               {
@@ -2062,7 +2407,10 @@
           "reverses_id",
           "reversal_reason",
           "is_reversed",
-          "created_at"
+          "created_at",
+          "product_lines",
+          "product_total",
+          "other_amount"
         ],
         "title": "CreditSaleResponse",
         "type": "object"
@@ -2091,6 +2439,21 @@
               }
             ],
             "title": "Replacement Amount"
+          },
+          "replacement_product_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProductLineIn"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Product Lines"
           }
         },
         "required": [
@@ -2128,7 +2491,7 @@
       },
       "CreditSaleUpdate": {
         "additionalProperties": false,
-        "description": "What may change while the shift is still open.\n\n`credit_customer_id` is absent on purpose, and `extra=\"forbid\"` turns an attempt to send\nit into a 422 rather than a silent no-op. Moving money to a different customer's ledger is\nnot a correction of this row -- it is a different sale, and two balances are wrong until\nit is recorded as one. The correction path is \u00a76.9's reversal, which leaves both the\nmistake and the fix visible.\n\n`attachment_id` is absent for the same reason it is immutable on an expense (\u00a75.2):\nswapping one receipt for another either strands the old one as garbage \u00a77.4 can never\nreclaim, or unlinks it and lets the sweep delete evidence for a sale that still exists.\n\n`fuel_type_id` is absent too -- changing it would reinterpret `quantity`'s unit (\u00a74.5),\nturning litres into kilograms without touching the number.",
+        "description": "What may change while the shift is still open.\n\n`credit_customer_id` is absent on purpose, and `extra=\"forbid\"` turns an attempt to send\nit into a 422 rather than a silent no-op. Moving money to a different customer's ledger is\nnot a correction of this row -- it is a different sale, and two balances are wrong until\nit is recorded as one. The correction path is \u00a76.9's reversal, which leaves both the\nmistake and the fix visible.\n\n`attachment_id` is absent for the same reason it is immutable on an expense (\u00a75.2):\nswapping one receipt for another either strands the old one as garbage \u00a77.4 can never\nreclaim, or unlinks it and lets the sweep delete evidence for a sale that still exists.\n\n`fuel_type_id` is absent too -- changing it would reinterpret `quantity`'s unit (\u00a74.5),\nturning litres into kilograms without touching the number.\n\n`amount` is the part that is not a product, as it is on create. A product line is corrected\nthrough product_sales.py, which moves the slip's total with it (\u00a76.12).",
         "properties": {
           "amount": {
             "anyOf": [
@@ -2539,6 +2902,18 @@
             ],
             "title": "Cash Shortfall Settlements"
           },
+          "cash_stock_purchases": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Stock Purchases"
+          },
           "credit_sales_total": {
             "anyOf": [
               {
@@ -2733,6 +3108,7 @@
           "cash_expenses",
           "bank_deposits_total",
           "shortfalls_booked",
+          "cash_stock_purchases",
           "is_finalised",
           "requires_review",
           "review_note",
@@ -4343,6 +4719,18 @@
             "title": "Amount",
             "type": "string"
           },
+          "credit_sale_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Sale Id"
+          },
           "description": {
             "anyOf": [
               {
@@ -4362,6 +4750,74 @@
           "is_reversed": {
             "title": "Is Reversed",
             "type": "boolean"
+          },
+          "list_price": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "List Price"
+          },
+          "pack_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack Size"
+          },
+          "price_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Reason"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "product_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Name"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
           },
           "reversal_reason": {
             "anyOf": [
@@ -4390,6 +4846,18 @@
             "format": "uuid",
             "title": "Shift Id",
             "type": "string"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
           }
         },
         "required": [
@@ -4967,6 +5435,468 @@
         "title": "OutstandingRow",
         "type": "object"
       },
+      "ProductCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "low_stock_level": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Stock Level"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "pack_size": {
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "selling_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Selling Price"
+          }
+        },
+        "required": [
+          "name",
+          "pack_size",
+          "selling_price",
+          "effective_from"
+        ],
+        "title": "ProductCreate",
+        "type": "object"
+      },
+      "ProductLineIn": {
+        "additionalProperties": false,
+        "description": "One product on a sale. `extra=\"forbid\"` refuses an `amount` outright (\u00a73 rule 7).",
+        "properties": {
+          "price_reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Reason"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "product_id",
+          "quantity"
+        ],
+        "title": "ProductLineIn",
+        "type": "object"
+      },
+      "ProductPriceCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "selling_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Selling Price"
+          }
+        },
+        "required": [
+          "selling_price",
+          "effective_from"
+        ],
+        "title": "ProductPriceCreate",
+        "type": "object"
+      },
+      "ProductPriceResponse": {
+        "properties": {
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "selling_price": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Selling Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "selling_price",
+          "effective_from"
+        ],
+        "title": "ProductPriceResponse",
+        "type": "object"
+      },
+      "ProductResponse": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "low_stock_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Stock Level"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pack_size": {
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "pack_size",
+          "low_stock_level",
+          "is_active",
+          "price"
+        ],
+        "title": "ProductResponse",
+        "type": "object"
+      },
+      "ProductSaleBatch": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NonFuelSaleResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "ProductSaleBatch",
+        "type": "object"
+      },
+      "ProductSaleCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ProductLineIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "ProductSaleCreate",
+        "type": "object"
+      },
+      "ProductSalePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ProductLineIn"
+            },
+            "maxItems": 50,
+            "title": "Lines",
+            "type": "array"
+          },
+          "other_amount": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Amount"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "ProductSalePreview",
+        "type": "object"
+      },
+      "ProductSaleReversal": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "replacement_quantity": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Quantity"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ProductSaleReversal",
+        "type": "object"
+      },
+      "ProductSaleReversalResponse": {
+        "properties": {
+          "original": {
+            "$ref": "#/components/schemas/NonFuelSaleResponse"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NonFuelSaleResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversal": {
+            "$ref": "#/components/schemas/NonFuelSaleResponse"
+          }
+        },
+        "required": [
+          "reversal",
+          "replacement",
+          "original"
+        ],
+        "title": "ProductSaleReversalResponse",
+        "type": "object"
+      },
+      "ProductSaleTotals": {
+        "properties": {
+          "product_total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Product Total",
+            "type": "string"
+          },
+          "total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_total",
+          "total"
+        ],
+        "title": "ProductSaleTotals",
+        "type": "object"
+      },
+      "ProductSaleUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "price_reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Reason"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "title": "ProductSaleUpdate",
+        "type": "object"
+      },
+      "ProductUpdate": {
+        "additionalProperties": false,
+        "description": "No `pack_size`: it says what one unit was, and changing it would reinterpret every sale and\ncount ever recorded. A different pack is a different product (\u00a75.2a).",
+        "properties": {
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "low_stock_level": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Stock Level"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "ProductUpdate",
+        "type": "object"
+      },
       "ProposalResponse": {
         "properties": {
           "confidence": {
@@ -4994,6 +5924,368 @@
           "confidence"
         ],
         "title": "ProposalResponse",
+        "type": "object"
+      },
+      "PurchaseCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "attachment_id": {
+            "format": "uuid",
+            "title": "Attachment Id",
+            "type": "string"
+          },
+          "bill_reference": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill Reference"
+          },
+          "business_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Date"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseLineIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "shift_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shift Id"
+          },
+          "supplier": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Supplier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "supplier",
+          "attachment_id",
+          "lines"
+        ],
+        "title": "PurchaseCreate",
+        "type": "object"
+      },
+      "PurchaseLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "line_cost": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,8}|(?=[\\d.]{1,11}0*$)\\d{0,8}\\.\\d{0,2}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Line Cost"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "product_id",
+          "quantity",
+          "line_cost"
+        ],
+        "title": "PurchaseLineIn",
+        "type": "object"
+      },
+      "PurchaseLineResponse": {
+        "properties": {
+          "line_cost": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Line Cost",
+            "type": "string"
+          },
+          "pack_size": {
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_name": {
+            "title": "Product Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "product_id",
+          "product_name",
+          "pack_size",
+          "quantity",
+          "line_cost"
+        ],
+        "title": "PurchaseLineResponse",
+        "type": "object"
+      },
+      "PurchasePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "PurchasePage",
+        "type": "object"
+      },
+      "PurchasePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseLineIn"
+            },
+            "maxItems": 50,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "PurchasePreview",
+        "type": "object"
+      },
+      "PurchaseResponse": {
+        "properties": {
+          "attachment_id": {
+            "format": "uuid",
+            "title": "Attachment Id",
+            "type": "string"
+          },
+          "bill_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill Reference"
+          },
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_reversed": {
+            "title": "Is Reversed",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseLineResponse"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "paid_from_locker": {
+            "title": "Paid From Locker",
+            "type": "boolean"
+          },
+          "reversal_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Reason"
+          },
+          "reverses_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverses Id"
+          },
+          "shift_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shift Id"
+          },
+          "supplier": {
+            "title": "Supplier",
+            "type": "string"
+          },
+          "total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "business_date",
+          "shift_id",
+          "paid_from_locker",
+          "supplier",
+          "bill_reference",
+          "total",
+          "attachment_id",
+          "lines",
+          "reverses_id",
+          "reversal_reason",
+          "is_reversed"
+        ],
+        "title": "PurchaseResponse",
+        "type": "object"
+      },
+      "PurchaseReversal": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "replacement_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PurchaseLineIn"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Lines"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "PurchaseReversal",
+        "type": "object"
+      },
+      "PurchaseReversalResponse": {
+        "properties": {
+          "original": {
+            "$ref": "#/components/schemas/PurchaseResponse"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PurchaseResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversal": {
+            "$ref": "#/components/schemas/PurchaseResponse"
+          }
+        },
+        "required": [
+          "reversal",
+          "replacement",
+          "original"
+        ],
+        "title": "PurchaseReversalResponse",
+        "type": "object"
+      },
+      "PurchaseTotal": {
+        "properties": {
+          "total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "title": "PurchaseTotal",
         "type": "object"
       },
       "RangeDayResponse": {
@@ -5842,6 +7134,40 @@
         "title": "SettlementReversalResponse",
         "type": "object"
       },
+      "SheetRow": {
+        "properties": {
+          "already_counted": {
+            "title": "Already Counted",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs_cost": {
+            "title": "Needs Cost",
+            "type": "boolean"
+          },
+          "pack_size": {
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "name",
+          "pack_size",
+          "needs_cost",
+          "already_counted"
+        ],
+        "title": "SheetRow",
+        "type": "object"
+      },
       "ShiftBrief": {
         "description": "Just enough of a shift to name it on a report and link to it.",
         "properties": {
@@ -6350,6 +7676,119 @@
         "title": "ShiftVoid",
         "type": "object"
       },
+      "ShopLineResponse": {
+        "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "margin": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "sales": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Sales",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "label",
+          "quantity",
+          "sales",
+          "cost",
+          "margin"
+        ],
+        "title": "ShopLineResponse",
+        "type": "object"
+      },
+      "ShopResponse": {
+        "description": "What shop stock sold for and what those packs had cost, oldest first (\u00a76.12).\n\n`margin` is null when any product that sold has a sale with no known cost, with the products\nnamed: a part added up as if it were the whole is \u00a713.21's plausible-but-wrong total.",
+        "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "margin": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ShopLineResponse"
+            },
+            "title": "Products",
+            "type": "array"
+          },
+          "products_missing_cost": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Products Missing Cost",
+            "type": "array"
+          },
+          "sales": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Sales",
+            "type": "string"
+          }
+        },
+        "required": [
+          "products",
+          "sales",
+          "cost",
+          "margin",
+          "products_missing_cost"
+        ],
+        "title": "ShopResponse",
+        "type": "object"
+      },
       "ShortfallCreate": {
         "additionalProperties": false,
         "properties": {
@@ -6647,6 +8086,13 @@
             "title": "Period",
             "type": "string"
           },
+          "products": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Products",
+            "type": "array"
+          },
           "quantity": {
             "anyOf": [
               {
@@ -6721,7 +8167,8 @@
           "vehicle_number",
           "mode",
           "bank_reference",
-          "bank_status"
+          "bank_status",
+          "products"
         ],
         "title": "StatementLineResponse",
         "type": "object"
@@ -6917,6 +8364,88 @@
           "owes_today"
         ],
         "title": "StatementTotalsResponse",
+        "type": "object"
+      },
+      "StockRow": {
+        "properties": {
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "is_low": {
+            "title": "Is Low",
+            "type": "boolean"
+          },
+          "last_count": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CountResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "low_stock_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Stock Level"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "on_shelf": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Shelf"
+          },
+          "pack_size": {
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "product_id",
+          "name",
+          "pack_size",
+          "is_active",
+          "on_shelf",
+          "value",
+          "low_stock_level",
+          "is_low",
+          "last_count"
+        ],
+        "title": "StockRow",
         "type": "object"
       },
       "SummaryCreate": {
@@ -7987,6 +9516,13 @@
             "title": "Kind",
             "type": "string"
           },
+          "products": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Products",
+            "type": "array"
+          },
           "shift_id": {
             "anyOf": [
               {
@@ -8009,6 +9545,7 @@
           "balance_delta",
           "balance_after",
           "is_reversal",
+          "products",
           "created_at"
         ],
         "title": "LedgerEntry",
@@ -8102,6 +9639,11 @@
           "cash_shortfall_settlements": {
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Cash Shortfall Settlements",
+            "type": "string"
+          },
+          "cash_stock_purchases": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Cash Stock Purchases",
             "type": "string"
           },
           "credit_sales_total": {
@@ -8220,6 +9762,7 @@
           "cash_expenses",
           "bank_deposits_total",
           "shortfalls_booked",
+          "cash_stock_purchases",
           "is_finalised",
           "requires_review",
           "review_note",
@@ -8388,6 +9931,9 @@
             "title": "Quantity By Unit",
             "type": "object"
           },
+          "shop": {
+            "$ref": "#/components/schemas/ShopResponse"
+          },
           "shortfalls_booked": {
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Shortfalls Booked",
@@ -8455,6 +10001,7 @@
           "bank_deposits_total",
           "shortfalls_booked",
           "credit",
+          "shop",
           "trend"
         ],
         "title": "SummaryResponse",
@@ -11589,6 +13136,804 @@
         ]
       }
     },
+    "/api/v1/product-counts": {
+      "get": {
+        "description": "Every count and what it showed, newest first.",
+        "operationId": "list_counts_api_v1_product_counts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "product_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Counts",
+        "tags": [
+          "shop stock"
+        ]
+      },
+      "post": {
+        "description": "Save a shelf count and answer with what it shows. All of the lines, or none.\n\nNo Idempotency-Key, like a nozzle reading and for the same reason (\u00a76.10): a product is counted\nonce per date, so a retry is refused rather than saved twice.",
+        "operationId": "create_counts_api_v1_product_counts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountBatch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Counts",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-counts/sheet": {
+      "get": {
+        "description": "What to count, and nothing about what to expect.",
+        "operationId": "read_count_sheet_api_v1_product_counts_sheet_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_date",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Business Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SheetRow"
+                  },
+                  "title": "Response Read Count Sheet Api V1 Product Counts Sheet Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Count Sheet",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-counts/{count_id}": {
+      "patch": {
+        "description": "Correct a mistyped count, or explain one.",
+        "operationId": "update_count_api_v1_product_counts__count_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "count_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Count Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Count",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-purchases": {
+      "get": {
+        "description": "Bills, last entered first. Cancelled ones stay, with the row that cancelled them (\u00a76.9).",
+        "operationId": "list_purchases_api_v1_product_purchases_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchasePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Purchases",
+        "tags": [
+          "shop stock"
+        ]
+      },
+      "post": {
+        "description": "Record a bill. **Never an expense**: the money became stock, and its cost is counted when the\nbottle sells (\u00a76.4, \u00a714).",
+        "operationId": "create_purchase_api_v1_product_purchases_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Purchase",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-purchases/preview": {
+      "post": {
+        "description": "What the lines come to, to hold against the bill. Writes nothing (\u00a714).",
+        "operationId": "preview_purchase_api_v1_product_purchases_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchasePreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseTotal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Purchase",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-purchases/{purchase_id}/reversals": {
+      "post": {
+        "description": "Cancel a bill, or cancel it and enter it again correctly. Admin once its shift is locked.",
+        "operationId": "reverse_purchase_api_v1_product_purchases__purchase_id__reversals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "purchase_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Purchase Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseReversal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReversalResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reverse Purchase",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-stock": {
+      "get": {
+        "description": "What should be on the shelf now, going by what has been entered. A retired product stays\nuntil its shelf is empty.",
+        "operationId": "read_stock_api_v1_product_stock_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StockRow"
+                  },
+                  "title": "Response Read Stock Api V1 Product Stock Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Stock",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/products": {
+      "get": {
+        "description": "Products with their price on a day: the ones sold lately first, then by name.",
+        "operationId": "list_products_api_v1_products_get",
+        "parameters": [
+          {
+            "description": "The business date to price for.",
+            "in": "query",
+            "name": "on",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The business date to price for.",
+              "title": "On"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_inactive",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Inactive",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProductResponse"
+                  },
+                  "title": "Response List Products Api V1 Products Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Products",
+        "tags": [
+          "shop stock"
+        ]
+      },
+      "post": {
+        "operationId": "create_product_api_v1_products_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Product",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/products/{product_id}": {
+      "patch": {
+        "description": "Rename, set the low-stock level, retire or bring back. Never deleted (\u00a73 rule 6).",
+        "operationId": "update_product_api_v1_products__product_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Product",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/products/{product_id}/prices": {
+      "get": {
+        "description": "Newest first, corrections included: for one date, the first listed is the one that counts.",
+        "operationId": "list_product_prices_api_v1_products__product_id__prices_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProductPriceResponse"
+                  },
+                  "title": "Response List Product Prices Api V1 Products  Product Id  Prices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Product Prices",
+        "tags": [
+          "shop stock"
+        ]
+      },
+      "post": {
+        "description": "Append a price. Sales already recorded keep the price they were recorded at.",
+        "operationId": "create_product_price_api_v1_products__product_id__prices_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductPriceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductPriceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Product Price",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
     "/api/v1/reports/daily/{business_date}": {
       "get": {
         "description": "One business date, end to end.\n\n**Returns 200 for a date that never traded**, rather than 404. A quiet Sunday is a real\nanswer to \"how did this day go\", and a 404 would make a reader wonder whether the date was\nwrong. `source = no_trading` says it plainly.\n\nA future date is refused (\u00a76.1) -- there is nothing to report on a day that has not\nhappened, and asking is a data-entry error rather than an empty result.",
@@ -14313,6 +16658,294 @@
         "summary": "Reverse Non Fuel Sale",
         "tags": [
           "non-fuel sales"
+        ]
+      }
+    },
+    "/api/v1/shifts/{shift_id}/product-sales": {
+      "post": {
+        "description": "Record what sold: all of the lines, or none of them.\n\nMore than the shelf holds is accepted. Days are typed after the fact, so the usual cause is a\npurchase nobody has entered yet, and refusing teaches people to type a smaller number.",
+        "operationId": "create_product_sales_api_v1_shifts__shift_id__product_sales_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shift Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductSaleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductSaleBatch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Product Sales",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/shifts/{shift_id}/product-sales/preview": {
+      "post": {
+        "description": "What these lines come to. Writes nothing: \u00a714 keeps the sum out of the browser.",
+        "operationId": "preview_product_sales_api_v1_shifts__shift_id__product_sales_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shift Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductSalePreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductSaleTotals"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Product Sales",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/shifts/{shift_id}/product-sales/{sale_id}": {
+      "patch": {
+        "description": "Correct a line while the shift is open. On an udhaar slip, the slip's total moves with it.",
+        "operationId": "update_product_sale_api_v1_shifts__shift_id__product_sales__sale_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sale_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Sale Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shift Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductSaleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NonFuelSaleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Product Sale",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/shifts/{shift_id}/product-sales/{sale_id}/reversals": {
+      "post": {
+        "description": "\u00a76.9 for one line, with an optional corrected count. Manager; admin once locked.",
+        "operationId": "reverse_product_sale_api_v1_shifts__shift_id__product_sales__sale_id__reversals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sale_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Sale Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shift Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductSaleReversal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductSaleReversalResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reverse Product Sale",
+        "tags": [
+          "shop stock"
         ]
       }
     },

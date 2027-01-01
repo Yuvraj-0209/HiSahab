@@ -19,7 +19,7 @@ it("gives up on a stalled receipt upload and reports it as a network failure", a
     ),
   );
   const outcome = vi.fn();
-  uploadReceipt(new File(["x"], "slip.jpg"), "s1").catch(outcome);
+  uploadReceipt(new File(["x"], "slip.jpg"), { shift_id: "s1" }).catch(outcome);
 
   await vi.advanceTimersByTimeAsync(59_000);
   expect(outcome).not.toHaveBeenCalled();

@@ -357,6 +357,9 @@ Per-phase landing schedule:
 | 20 | `bank_statement_imports` | No — derivable via `bank_account_id` |
 | 20 | `bank_transactions` | No — derivable via `bank_account_id` |
 | 20 | `bank_sender_aliases` | No — derivable via `credit_customer_id` |
+| 33 | `products`, `product_purchases` | **Yes** — a purchase paid by bank has no parent shift |
+| 33 | `product_prices`, `product_counts` | No — derivable via `product_id` |
+| 33 | `product_purchase_lines` | No — derivable via `purchase_id` |
 
 **Unique constraints are the expensive part**, not the columns. Each one below is
 cheap now and horrible to change once there is data. They are written into §5.1–§5.3
@@ -1008,7 +1011,7 @@ gave it a column. This is that column, and it is per shift.
   `upi_total`, `wallet_total`, `credit_sales_total`, `cash_credit_repayments`,
   `cash_shortfall_settlements`, `cash_expenses`, `bank_deposits_total`, `shortfalls_booked`,
   each NUMERIC(12,2) NOT NULL. **Phase 10** — plus `card_upi_credit_repayments`, **Phase 16**,
-  §6.4's twelfth term
+  §6.4's twelfth term, and `cash_stock_purchases`, **Phase 33**, its thirteenth
 
 > **Why store `expected_closing` rather than always recomputing?**
 > If a calculation bug is fixed six months from now, you still need to know what the
@@ -1032,6 +1035,38 @@ gave it a column. This is that column, and it is per shift.
 >
 > An admin may **unfinalise** with a mandatory reason, audit-logged — §6.8's shift-reopen
 > shape. A finalised summary is otherwise immutable (409 `SUMMARY_FINALISED`).
+
+### 5.2a Shop stock (Phase 33)
+
+Oil, coolant and anything else sold in sealed packs. Quantities are whole packs (`INTEGER`).
+
+**`products`** — admin-managed. `outlet_id`, `name`, `pack_size` (text, "1 L"), `low_stock_level`
+(nullable), `is_active`. Unique on `(outlet_id, lower(name), lower(pack_size))`. **`pack_size` is
+immutable**, as `fuel_types.unit_of_measure` is and for the same reason: it says what one unit was.
+`name` may be corrected, audited.
+
+**`product_prices`** — append-only. `product_id`, `selling_price`, `effective_from` (**DATE**),
+`entered_by`. The price for a day is the row with the greatest `effective_from <= business_date`, and
+among rows for one date the **last entered**. A date and not an instant: no 06:00 revision applies.
+**Not unique on the date**, unlike `fuel_prices`: with a unique key a price mistyped today could not be
+corrected until tomorrow. A correction never moves a stored sale, which keeps its own price.
+
+**`product_purchases`** — `outlet_id`, `business_date`, `shift_id` (nullable), `supplier`,
+`bill_reference`, `total`, `attachment_id` NOT NULL, §6.9's reversal pair. **A shift means it was paid
+from the locker during that shift; a date alone means it was not** — §5.2's repayment rule, and no
+second column says it. `total` is the sum of the lines, computed server-side.
+
+**`product_purchase_lines`** — `purchase_id`, `product_id`, `quantity`, `line_cost` (what the line cost
+in total, GST included). A purchase's reversal carries negated lines.
+
+**`product_counts`** — `product_id`, `business_date`, `counted_quantity`, `starting_unit_cost` (first
+count only), `note`. Unique on `(product_id, business_date)`. Corrected in place with a mandatory
+reason, audited: a count is an observation, not a money row.
+
+**`non_fuel_sales` gains** `product_id`, `quantity`, `list_price`, `unit_price`, `price_reason`,
+`credit_sale_id`. All null on a plain amount-and-note row. On a product row the database checks that
+`amount = quantity × unit_price` and that a price other than the list price carries a reason.
+`credit_sale_id` ties a line to the udhaar slip it was sold on.
 
 ### 5.3 Supporting tables
 
@@ -1372,6 +1407,7 @@ expected_closing  = opening_balance
                   + cash_credit_repayments      ← settlements received in cash
                   + cash_shortfall_settlements  ← a salesman paying back what he owed
                   − cash_expenses
+                  − cash_stock_purchases        ← oil bought with locker cash (Phase 33)
                   − bank_deposits
                   − shortfalls_booked           ← what a salesman owes instead of holding
 
@@ -1395,6 +1431,9 @@ variance          = actual_counted − expected_closing
   `bank_transfer` expense is on the record for reporting but contributes nothing to this
   equation, the same way a `card`/`upi`/`wallet` collection contributes nothing to
   `cash_sales` except through the subtraction already shown.
+- **`cash_stock_purchases` is its own term, never an expense. Phase 33.** The money became stock,
+  not a cost; filing it as an expense counts it twice, once when bought and again when sold. Like
+  `cash_expenses` it is in `expected_closing` only, never in `accountable_cash`.
 - **`cash_expenses` belongs to `expected_closing` and to nothing else. Phase 17 amendment.**
   The per-shift `accountable_cash` below does **not** subtract it. See the note.
 
@@ -1848,6 +1887,30 @@ Enforced at the database as well as in the application (§6.6, belt and braces):
 CHECK (reverses_id IS NOT NULL OR receipt_required = false OR attachment_id IS NOT NULL)
 ```
 
+### 6.12 Shop stock (Phase 33)
+
+- **Sales are typed, stock is counted, and the two are compared.** One line per product per day; the
+  shelf is counted separately. Deriving sales from a nightly count was refused by the owner: a stolen
+  bottle would read as a sale and the salesman would come up short for it (§4.7).
+- **A sale's amount is `quantity × price`, computed here** from the price on the shift's
+  `business_date`. A different price needs a reason and is stored beside the list price.
+- **Selling more than the shelf holds is accepted.** Days are typed after the fact and the purchase
+  may not be in yet. The stock figure goes negative and says so.
+- **Oil on udhaar is one entry.** The slip writes one `credit_sales` row for its whole total and one
+  `non_fuel_sales` row per product, in one transaction. Typing only the udhaar understates
+  `accountable_cash` by the oil's price and shows the salesman a surplus he is not holding.
+- **A count is dated "after that day's sales".** For a count at date D:
+  `should_be = last count + bought − sold`, over dates after the last count and up to D, reversals
+  included. `missing = should_be − counted`. The next figure starts from the counted number.
+- **The expected number is not shown until the count is saved.** A count typed beside the answer is
+  not an observation.
+- **A count waits for its days.** It compares only once a closed or locked shift exists on D or later
+  and none on or before D is open. Before that every untyped sale would read as theft.
+- **A missing bottle is never booked to anyone.** It is shown, with its cost and any note.
+- **Cost is oldest first**, so `starting value + purchases = cost of sales + cost of missing + value on
+  the shelf` holds to the paisa. A sale with no known cost makes the margin `null`, never `0`.
+- **Nothing here is stored.** Stock, missing and cost are computed on read, §6.6's rule.
+
 ---
 
 ## 7. File Upload Flow
@@ -1903,6 +1966,10 @@ about and test. KISS. Document this as a known trade-off, not an oversight.
 > receipt is not owned by a shift, it is owned by the business row that eventually links it.
 
 > **The upload takes no `Idempotency-Key`.** See §6.10's closing note for why.
+
+> **A manager may send `business_date` instead of `shift_id`. Phase 33.** A stock bill paid by bank may
+> have no open shift. The date is what the bill says, typed by the person entering it, not a figure
+> the server could derive, so §3 rule 7 does not apply. A future date is refused.
 
 > **The phone shrinks a large photo before sending it, and the form waits for it.** December 2026.
 > Three uploads were abandoned after two to four and a half minutes, one of them 9.6 MB into a
@@ -1967,7 +2034,10 @@ the §5.0 decision, and retrofitting it into every endpoint later would be worse
 | Action | attendant | manager | admin |
 |---|:--:|:--:|:--:|
 | Create readings/collections/expenses/credit sales/repayments on an open shift | own only | any | any |
-| Record a non-fuel sale on an open shift (§6.4) | own only | any | any |
+| Record a non-fuel or product sale on an open shift (§6.4, §6.12) | own only | any | any |
+| List products and prices (to fill a form — **no cost, no stock**) | ✅ | ✅ | ✅ |
+| Record stock purchases and shelf counts; read stock, cost and missing (§6.12) | ❌ | ✅ | ✅ |
+| Manage products and their prices | ❌ | ❌ | ✅ |
 | Upload a receipt against an open shift (§7.2) | own only | any | any |
 | Read a receipt's signed URL (§7.3) | own only | any | any |
 | Read own shift | ✅ | ✅ | ✅ |
@@ -2247,6 +2317,16 @@ test suite would give false confidence about exactly the rules that matter most.
 
 *Immutability*
 - Any write to a `locked` shift → 409
+
+*Shop stock (§6.12, Phase 33)*
+- Oil on udhaar leaves the salesman's gap unchanged, and a mixed fuel-and-oil slip works out exactly
+- A locker purchase lowers `expected_closing` by its total and leaves `accountable_cash` and expenses
+  alone; a bank purchase changes neither
+- 10 counted + 12 bought − 4 sold = 18; counted 17 → 1 missing; the next figure starts from 17
+- A count ahead of entry waits, then compares once its day is closed
+- Oldest-first costing ties out to the paisa, including a line cost that does not divide evenly
+- Cancelling a slip cancels its oil lines; an oil line on a slip cannot be cancelled alone
+- An attendant sees no cost or stock; the expected number is absent before a count is saved
 
 *Voiding an empty shift (§6.8, Phase 27)*
 - An admin voids an empty open shift: the row is gone, and exactly one `status_change` audit
@@ -2891,6 +2971,12 @@ ahead — no empty modules for later phases.
     day. A lock is final, so it belongs beside what it makes final.
 
     **(c) Once a day is stored, the bar offers the next one waiting,** oldest first (§6.5).
+33. **Lube stock** — one migration, five new tables, six columns on `non_fuel_sales` and one term in
+    §6.4. The owner wants every bottle accounted for as well as every rupee. §5.2a and §6.12 hold the
+    rules; the decisions and the two refused alternatives are in `docs/phase-33-plan.md`.
+
+    It also closes a live trap: oil given on udhaar had to be typed twice, and the second entry being
+    forgotten hid a shortage of exactly the oil's price.
 
 ---
 
@@ -2901,7 +2987,8 @@ and ask.
 
 - OCR / automatic reading of receipt images
 - Tank dip readings and stock reconciliation (litres in tank vs litres sold).
-  **Stock stays out of V1 entirely**, including revaluation when prices move — see §13.7.
+  **Fuel stock stays out**, including revaluation when prices move — see §13.7. *(Phase 33
+  brought shop stock in — oil and coolant in sealed packs. Tanks and tankers stay out.)*
   Note this is not needed for profit: margin is constant, so profit comes from the
   totalizer alone (§4.6)
 - Fuel purchase / tanker delivery intake, including per-delivery invoice rates
@@ -3004,7 +3091,8 @@ future reader must be able to tell the difference.
 
 1. Shift sales valued at a single rate (shift start), not apportioned across a
    mid-shift price revision. §6.3
-2. Non-fuel cash income is a manual entry field, not an itemised sales module.
+2. Non-fuel cash income that is **not a product** (a puncture repair) is an amount and a note. Phase 33
+   itemised the rest (§6.12).
 3. Meter reset requires manual admin entry rather than automated inference.
 4. Upload proxies through the API rather than using presigned direct upload.
 5. Cleanup of orphaned attachments is a manual/cron command, not a job queue.
@@ -3589,6 +3677,14 @@ future reader must be able to tell the difference.
     the strip is reached by choosing it, and the outlet's oldest waiting date comes back
     separately and unwindowed for exactly that reason. §6.7, §13.23
 
+48. **Shop stock counts whole sealed packs.** Phase 33. Loose oil from a drum needs a fractional
+    quantity and a unit; the owner confirmed none is sold. §6.12
+
+49. **A late entry can change an old missing figure.** Phase 33. Stock is computed on read, so a sale or
+    purchase typed for a date before a count moves what that count says was missing. That is the
+    correction arriving, not drift, and the audit log holds who typed it. Purchases on one date are
+    consumed in the order they were typed. §6.12, §13.41
+
 ---
 
 ## 14. Guardrails for Claude Code
@@ -4035,6 +4131,12 @@ to occur on this specific project.
   3 November); eleven entered days between them appeared nowhere, and the 15th was offered for a lock
   that is final. The server names the day (`SummaryPage.oldest_unreconciled`, the same function that
   refuses `EARLIER_DAY_NOT_RECONCILED`), and the client loads shifts until it reaches it (§6.5)
+- **Record a stock purchase as an expense, or a bank debit for one as `is_expense = yes`.** Phase 33.
+  It is a bucket movement, like an IOCL top-up. The cost is counted when the bottle is sold (§6.4)
+- **Read a credit sale with no `fuel_type_id` as oil.** It is as often fuel whose type nobody chose, so
+  no backfill or report may guess. Only a linked `non_fuel_sales` row says oil was on the slip (§6.12)
+- **Show the expected stock beside an unsaved count, compare a count with days not yet entered, or book
+  a missing bottle to a person.** Each one turns a question into an accusation (§4.7, §6.12)
 - "Improve" the schema mid-implementation without flagging it first
 
 **Do:**

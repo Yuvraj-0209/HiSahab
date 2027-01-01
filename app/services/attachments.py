@@ -26,6 +26,7 @@ from app.models.shift import Shift
 from app.services.cash import live_deposit_for_attachment
 from app.services.credit import live_credit_sale_for_attachment
 from app.services.expenses import live_expense_for_attachment
+from app.services.purchases import live_purchase_for_attachment
 from app.services.storage import StorageBackend
 
 logger = logging.getLogger(__name__)
@@ -129,8 +130,8 @@ def link(db: Session, *, attachment: Attachment, outlet_id: UUID) -> None:
     piece of evidence -- and `linked_at` records when the attachment stopped being an
     abandoned upload, permanently, for §7.4's sweep to read.
 
-    **Checks `expenses`, `credit_sales` (Phase 9) and `bank_deposits` (Phase 10)** -- the
-    three tables that can claim an attachment. Each contributes one `live_*_for_attachment`
+    **Checks `expenses`, `credit_sales` (Phase 9), `bank_deposits` (Phase 10) and
+    `product_purchases` (Phase 33)** -- the four tables that can claim an attachment. Each contributes one `live_*_for_attachment`
     query and this function asks all of them; the rule itself has not changed as tables
     landed, exactly as the Phase 8 version of this docstring predicted.
     """
@@ -146,17 +147,19 @@ def link(db: Session, *, attachment: Attachment, outlet_id: UUID) -> None:
     claimed_by_expense = live_expense_for_attachment(db, attachment_id=attachment.id)
     claimed_by_sale = live_credit_sale_for_attachment(db, attachment_id=attachment.id)
     claimed_by_deposit = live_deposit_for_attachment(db, attachment_id=attachment.id)
+    claimed_by_purchase = live_purchase_for_attachment(db, attachment_id=attachment.id)
     if (
         claimed_by_expense is not None
         or claimed_by_sale is not None
         or claimed_by_deposit is not None
+        or claimed_by_purchase is not None
     ):
         raise AppError(
             status_code=409,
             code="ATTACHMENT_ALREADY_LINKED",
             detail=(
-                "This attachment is already linked to another expense, credit sale or "
-                "bank deposit. One photograph may only justify one of them."
+                "This attachment is already linked to another expense, credit sale, "
+                "bank deposit or stock purchase. One photograph may only justify one of them."
             ),
         )
 
@@ -176,7 +179,10 @@ def may_read(
     steps 5 and 6 the attachment is linked to nothing at all, and the person who just
     uploaded it must still be able to see what they uploaded.
 
-    **All three claiming tables are checked.** Before `credit_sales` existed this
+    **A supplier's bill is deliberately not checked here.** It shows what the stock cost, which §8
+    keeps above the attendant floor.
+
+    **The three tables an attendant's own shift can claim are checked.** Before `credit_sales` existed this
     asked only about expenses, which would have left an attendant unable to open the receipt
     for an udhaar slip on their own shift unless they happened to have uploaded it personally
     -- a manager entering the day on their behalf would have locked them out of their own

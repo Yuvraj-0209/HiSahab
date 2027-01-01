@@ -22,6 +22,12 @@
  * whether the extra fields were open -- a customer or a receipt left behind from the last slip is
  * a debt on the wrong person.
  *
+ * ## Oil on the same slip (Phase 33)
+ *
+ * "Add oil" puts packs on the slip, and the server writes the udhaar and the sale together. Typing
+ * the two separately is how a salesman came to look ₹500 over. The amount box is then only the part
+ * that is not a product, and the slip's total is asked for rather than added up here (§14).
+ *
  * ## The customer list is the lean one, for every role
  *
  * `GET /credit-customers` returns names and vehicles only -- no phone, no limit, no balance --
@@ -30,20 +36,22 @@
  */
 
 import { useState } from "react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { api } from "../api/client";
-import { useApiQuery, useRefreshApi } from "../api/queries";
+import { useApiQuery, useRefreshApi, useServerTotal } from "../api/queries";
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { useSubmission } from "../api/submission";
 import type { Schemas } from "../api/types";
 import { ScreenTitle } from "../app/chrome";
 import { useSession } from "../app/session";
-import { format, quantity } from "../lib/money";
+import { compareMoney, format, isZero, quantity } from "../lib/money";
+import { type Basket, basketProblem, linesOf, saleName } from "../lib/products";
 import { satisfies } from "../lib/roles";
 import { CustomerSearch } from "../ui/CustomerSearch";
 import { reportFailure } from "../ui/feedback";
-import { SelectField, TextField, useForm } from "../ui/form";
-import { Button, ErrorCard, Notice, Pill, Skeleton } from "../ui/primitives";
+import { CONTROL, SelectField, TextField, useForm } from "../ui/form";
+import { Button, ErrorCard, ListRow, Notice, Pill, Skeleton } from "../ui/primitives";
+import { ProductPicker } from "../ui/ProductPicker";
 import { ReceiptButton } from "../ui/receipt";
 import { ReceiptUpload, UPLOADING_REASON } from "../ui/ReceiptUpload";
 import { isLive, ReversalBadge, ReversalForm } from "../ui/reversal";
@@ -55,6 +63,9 @@ import { MoneyRowCard, ShiftRowsFrame } from "./shiftRows";
 type Sale = Schemas["CreditSaleResponse"];
 type Customer = Schemas["CreditCustomerListItem"];
 type FuelType = Schemas["FuelTypeResponse"];
+type Product = Schemas["ProductResponse"];
+const DISCLOSURE = "pressable flex min-h-11 items-center gap-1.5 self-start text-callout font-medium text-accent";
+
 type Action = { kind: "edit"; sale: Sale | null } | { kind: "reverse"; sale: Sale };
 
 export function CreditSalesScreen() {
@@ -64,7 +75,13 @@ export function CreditSalesScreen() {
   const shift = useApiQuery<Schemas["ShiftResponse"]>(`/shifts/${shiftId}`);
   const customers = useApiQuery<Customer[]>("/credit-customers");
   const fuelTypes = useApiQuery<FuelType[]>("/fuel-types");
-  const [action, setAction] = useState<Action | null>(null);
+  // A salesman types udhaar whether or not the shop sells oil, so these never hold up the screen.
+  const products = useApiQuery<Product[]>("/products", { on: shift.data?.business_date }, { enabled: Boolean(shift.data) });
+  // "Sold on udhaar" on the oil screen lands here with the form open and the oil showing.
+  const [params, setParams] = useSearchParams();
+  const fromOil = params.get("add") === "oil";
+  const [action, setAction] = useState<Action | null>(fromOil ? { kind: "edit", sale: null } : null);
+  const [oil, setOil] = useState(fromOil);
   const [entry, setEntry] = useState(0);
   const [lastSaved, setLastSaved] = useState<string | null>(null);
   const [details, setDetails] = useState(false);
@@ -91,6 +108,10 @@ export function CreditSalesScreen() {
   }
 
   const editable = shift.data.status === "open";
+  const close = () => {
+    setAction(null);
+    if (fromOil) setParams({}, { replace: true }); // so going back does not open it again
+  };
   const customerName = (id: string) => customers.data?.find((customer) => customer.id === id)?.name ?? "Unknown customer";
 
   return (
@@ -121,6 +142,7 @@ export function CreditSalesScreen() {
                 // §4.5: the unit comes from the fuel type; a CBG udhaar is in kilograms.
                 sale.quantity !== null && fuel ? quantity(sale.quantity, fuel.unit_of_measure) : null,
                 sale.vehicle_number,
+                ...sale.product_lines.map((line) => `${saleName(line)} × ${line.quantity}`),
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -159,7 +181,7 @@ export function CreditSalesScreen() {
 
       <Sheet
         open={action !== null}
-        onClose={() => setAction(null)}
+        onClose={close}
         title={action?.kind === "reverse" ? "Reverse credit sale" : action?.sale ? "Edit credit sale" : "Record udhaar"}
       >
         {action?.kind === "edit" ? (
@@ -169,10 +191,14 @@ export function CreditSalesScreen() {
             existing={action.sale}
             customers={customers.data}
             fuelTypes={fuelTypes.data}
+            products={products.data ?? []}
+            productsFailed={products.isError}
+            oil={oil}
+            onOil={setOil}
             lastSaved={lastSaved}
             details={details}
             onDetails={setDetails}
-            onDone={() => setAction(null)}
+            onDone={close}
             onNext={(saved) => {
               setLastSaved(saved);
               setEntry((count) => count + 1);
@@ -180,16 +206,81 @@ export function CreditSalesScreen() {
           />
         ) : null}
         {action?.kind === "reverse" ? (
-          <ReversalForm
-            path={`/shifts/${shiftId}/credit-sales/${action.sale.id}/reversals`}
-            amount={action.sale.amount}
-            // §6.11 / §5.3: no receipt is asked for; the reversal inherits the original's.
-            description={`${customerName(action.sale.credit_customer_id)}. The receipt carries over, no re-upload needed.`}
-            onDone={() => setAction(null)}
+          <ReverseSlip
+            shiftId={shiftId}
+            sale={action.sale}
+            customer={customerName(action.sale.credit_customer_id)}
+            products={products.data ?? []}
+            onDone={close}
           />
         ) : null}
       </Sheet>
     </>
+  );
+}
+
+/** Reversing a slip takes its oil with it. One with oil on it is re-recorded as a slip, not as one
+ * amount: silence about the oil could mean "the same" or "none" (REPLACEMENT_NEEDS_PRODUCT_LINES). */
+function ReverseSlip({ shiftId, sale, customer, products, onDone }: { shiftId: string; sale: Sale; customer: string; products: Product[]; onDone: () => void }) {
+  const [again, setAgain] = useState(false);
+  const [amount, setAmount] = useState(isZero(sale.other_amount) ? "" : sale.other_amount);
+  const [basket, setBasket] = useState<Basket>(() =>
+    Object.fromEntries(
+      sale.product_lines.map((line) => {
+        const repriced = compareMoney(line.unit_price ?? "0", line.list_price ?? "0") !== 0;
+        return [line.product_id, { quantity: String(line.quantity), repriced, unit_price: repriced ? (line.unit_price ?? "") : "", price_reason: line.price_reason ?? "" }];
+      }),
+    ),
+  );
+  // A product retired since is still on this slip, and has to be there to be corrected.
+  const known = new Set(products.map((product) => product.id));
+  const retired = sale.product_lines
+    .filter((line) => line.product_id && !known.has(line.product_id))
+    .map((line): Product => ({ id: line.product_id as string, name: line.product_name ?? "", pack_size: line.pack_size ?? "", low_stock_level: null, is_active: false, price: line.list_price ?? null }));
+  const problem = basketProblem(basket);
+
+  return (
+    <ReversalForm
+      path={`/shifts/${shiftId}/credit-sales/${sale.id}/reversals`}
+      amount={sale.amount}
+      // §6.11 / §5.3: no receipt is asked for; the reversal inherits the original's.
+      description={`${customer}. The receipt carries over, no re-upload needed.`}
+      correction={
+        sale.product_lines.length
+          ? {
+              fields: again ? (
+                <div className="flex flex-col gap-4 rounded-[var(--radius-control)] bg-surface-sunken px-4 py-3">
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="corrected-amount" className="text-footnote font-medium text-ink-muted">
+                      Fuel and anything else (leave blank if it was only oil)
+                    </label>
+                    <input id="corrected-amount" className={`${CONTROL} tabular`} inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
+                  </div>
+                  <ProductPicker products={[...retired, ...products]} basket={basket} onChange={setBasket} problem={problem} />
+                  <Button size="sm" variant="plain" onClick={() => setAgain(false)}>
+                    Just cancel it
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <p className="text-footnote text-ink-muted">This cancels the udhaar and its oil together, and the oil goes back on the shelf.</p>
+                  <Button block onClick={() => setAgain(true)}>
+                    Record it again, corrected
+                  </Button>
+                </div>
+              ),
+              body: () => {
+                if (!again) return null;
+                if (problem) return problem.message;
+                const lines = linesOf(basket);
+                if (!lines.length && !amount.trim()) return "The corrected slip is empty. Choose “Just cancel it” instead.";
+                return { replacement_product_lines: lines, ...(amount.trim() ? { replacement_amount: amount.trim() } : {}) };
+              },
+            }
+          : undefined
+      }
+      onDone={onDone}
+    />
   );
 }
 
@@ -198,6 +289,10 @@ function SaleForm({
   existing,
   customers,
   fuelTypes,
+  products,
+  productsFailed,
+  oil,
+  onOil,
   lastSaved,
   details,
   onDetails,
@@ -208,6 +303,11 @@ function SaleForm({
   existing: Sale | null;
   customers: Customer[];
   fuelTypes: FuelType[];
+  products: Product[];
+  productsFailed: boolean;
+  /** Whether the oil is showing. Like `details`, held by the screen so it lasts the whole run. */
+  oil: boolean;
+  onOil: (open: boolean) => void;
   /** The sale saved just before this one in the same run, in words. */
   lastSaved: string | null;
   /** Whether the rarely used fields are showing. Held by the screen, so it lasts the whole run. */
@@ -223,7 +323,8 @@ function SaleForm({
   const refresh = useRefreshApi();
   const form = useForm({
     credit_customer_id: existing?.credit_customer_id ?? "",
-    amount: existing?.amount ?? "",
+    // The part that is not a product: on a slip with oil, the oil is corrected on its own line.
+    amount: existing && !isZero(existing.other_amount) ? existing.other_amount : "",
     fuel_type_id: existing?.fuel_type_id ?? "",
     quantity: existing?.quantity ?? "",
     vehicle_number: existing?.vehicle_number ?? "",
@@ -233,11 +334,25 @@ function SaleForm({
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [overLimit, setOverLimit] = useState(false);
+  const [basket, setBasket] = useState<Basket>({});
+  const [problem, setProblem] = useState<ReturnType<typeof basketProblem>>(null);
+  const lines = oil && !existing ? linesOf(basket) : [];
+  const amount = form.values.amount.trim();
+  const slip = useServerTotal<Schemas["ProductSaleTotals"]>(
+    `/shifts/${shiftId}/product-sales/preview`,
+    lines.length && basketProblem(basket) === null && /^(\d+(\.\d{1,2})?)?$/.test(amount) ? { lines, ...(amount ? { other_amount: amount } : {}) } : null,
+  );
 
   async function submit(next = false) {
     form.clearErrors();
     const values = form.values;
     if (!existing && !values.credit_customer_id) return form.setError("credit_customer_id", "Choose a customer.");
+    if (oil && !existing) {
+      const wrong = basketProblem(basket);
+      setProblem(wrong);
+      if (wrong) return;
+    }
+    if (!existing && !values.amount && !lines.length) return form.setError("amount", products.length ? "Type the amount, or add the oil that was sold." : "Type the amount.");
     if (values.quantity && !values.fuel_type_id) {
       onDetails(true);
       return form.setError("quantity", "A quantity needs a fuel type: a measure with no unit is meaningless.");
@@ -259,9 +374,10 @@ function SaleForm({
       } else {
         const body: Schemas["CreditSaleCreate"] = {
           credit_customer_id: values.credit_customer_id,
-          amount: values.amount,
           attachment_id: attachmentId ?? "",
         };
+        if (values.amount) body.amount = values.amount;
+        if (lines.length) body.product_lines = lines;
         if (values.fuel_type_id) body.fuel_type_id = values.fuel_type_id;
         if (values.quantity) body.quantity = values.quantity;
         if (values.vehicle_number) body.vehicle_number = values.vehicle_number;
@@ -320,7 +436,45 @@ function SaleForm({
           autoFocus={lastSaved !== null}
         />
       )}
-      <TextField form={form} name="amount" label="Amount" inputMode="decimal" required />
+      <TextField
+        form={form}
+        name="amount"
+        label={lines.length || existing?.product_lines.length ? "Fuel and anything else" : "Amount"}
+        inputMode="decimal"
+        required={!lines.length}
+        hint={lines.length ? "Leave blank if the slip is only for oil." : undefined}
+      />
+      {existing?.product_lines.length ? (
+        <p className="text-footnote text-ink-muted">
+          Also on this slip: {existing.product_lines.map((line) => `${saleName(line)} × ${line.quantity}`).join(", ")}, {format(existing.product_total)}. Change the oil under Oil and
+          other sales, and this slip's total follows.
+        </p>
+      ) : null}
+      {!existing && productsFailed ? <Notice>The products did not load, so oil cannot be added to this slip. Close this and open it again.</Notice> : null}
+      {!existing && products.length ? (
+        <div>
+          <button type="button" aria-expanded={oil} onClick={() => onOil(!oil)} className={DISCLOSURE}>
+            {oil ? "No oil on this slip" : "Add oil"}
+            <CaretDownIcon size={14} className={`transition-transform ${oil ? "rotate-180" : ""}`} aria-hidden />
+          </button>
+          {oil ? (
+            <ProductPicker
+              products={products}
+              basket={basket}
+              problem={problem}
+              onChange={(next) => {
+                setProblem(null);
+                setBasket(next);
+              }}
+            />
+          ) : null}
+          {lines.length ? (
+            <div className="border-t border-hairline">
+              <ListRow label="Slip total" value={slip ? format(slip.total) : "…"} strong />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {existing ? (
         <p className="text-footnote text-ink-muted">The receipt cannot be changed. Correct this sale with a reversal instead.</p>
       ) : (
@@ -332,7 +486,7 @@ function SaleForm({
           type="button"
           aria-expanded={details}
           onClick={() => onDetails(!details)}
-          className="pressable flex min-h-11 items-center gap-1.5 self-start text-callout font-medium text-accent"
+          className={DISCLOSURE}
         >
           {details ? "Fewer details" : "More details"}
           <CaretDownIcon size={14} className={`transition-transform ${details ? "rotate-180" : ""}`} aria-hidden />

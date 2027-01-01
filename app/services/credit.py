@@ -285,6 +285,7 @@ def reverse_sale(
     reason: str,
     actor_id: UUID,
     replacement_amount: Decimal | None = None,
+    replacement_is_all_products: bool = False,
 ) -> tuple[CreditSale, CreditSale | None]:
     """Cancel a credit sale by appending, never by editing (§6.9).
 
@@ -350,8 +351,9 @@ def reverse_sale(
         replacement = CreditSale(
             shift_id=original.shift_id,
             credit_customer_id=original.credit_customer_id,
-            fuel_type_id=original.fuel_type_id,
-            quantity=original.quantity,
+            # Phase 33: a corrected slip with nothing but oil on it has no fuel left to describe.
+            fuel_type_id=None if replacement_is_all_products else original.fuel_type_id,
+            quantity=None if replacement_is_all_products else original.quantity,
             amount=replacement_amount,
             vehicle_number=original.vehicle_number,
             attachment_id=original.attachment_id,

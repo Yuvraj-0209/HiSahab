@@ -30,6 +30,10 @@ from app.api.v1 import (
     me,
     non_fuel_sales,
     nozzles,
+    product_purchases,
+    product_sales,
+    product_stock,
+    products,
     readings,
     reports,
     shift_templates,
@@ -120,6 +124,12 @@ api_router.include_router(credit_opening_balances.router)
 # each other. Its paths are /shifts/{shift_id}/non-fuel-sales..., which overlap with
 # nothing above.
 api_router.include_router(non_fuel_sales.router)
+# Phase 33 -- shop stock. A product sale is a row in the same table as the router above, written
+# through its own routes because it is a quantity and a price, never a typed amount.
+api_router.include_router(products.router)
+api_router.include_router(product_sales.router)
+api_router.include_router(product_purchases.router)
+api_router.include_router(product_stock.router)
 api_router.include_router(bank_deposits.router)
 # Reads §6.4's per-shift figures and writes nothing. Its single path,
 # /shifts/{shift_id}/cash-position, is one segment deeper than anything in shifts.py.

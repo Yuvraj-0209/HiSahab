@@ -53,9 +53,13 @@ from app.models.credit import (
     CreditRepayment,
     CreditSale,
 )
+from app.models.cash import NonFuelSale
+from app.models.product import Product
 from app.models.shift import Shift
 from app.services import bank as bank_service
 from app.services import credit as credit_service
+from app.services.products import label as product_label
+from app.services.products import lines_by_slip
 from app.services import shifts as shift_service
 
 logger = logging.getLogger(__name__)
@@ -154,6 +158,8 @@ class StatementLineResponse(BaseModel):
     mode: str | None
     bank_reference: str | None
     bank_status: str | None
+    # What was sold on the slip besides fuel, as in the ledger.
+    products: list[str]
 
 
 class StatementRowResponse(BaseModel):
@@ -233,6 +239,8 @@ class LedgerEntry(BaseModel):
     # JavaScript -- and a running balance is nothing but money arithmetic.
     balance_after: Decimal
     is_reversal: bool
+    # What shop stock was on the slip, e.g. "Engine oil 1 L × 2" (§6.12). Empty for anything else.
+    products: list[str]
     created_at: str
 
 
@@ -434,6 +442,11 @@ def _refuse_duplicate_phone(
 # as a customer id and 422 on the UUID. `router.py` carries the same hazard note.
 
 
+def _products_on(lines: list[tuple[NonFuelSale, Product]]) -> list[str]:
+    """A slip's oil in words. A cancelled line's quantity is negative; the row already says so."""
+    return [f"{product_label(product)} × {abs(line.quantity)}" for line, product in lines]
+
+
 @router.get("/credit-customers", response_model=list[CreditCustomerListItem])
 def list_credit_customers(
     include_inactive: bool = Query(default=False),
@@ -538,6 +551,7 @@ def get_credit_statement(
         date_to=today,
     )
 
+    oil = lines_by_slip(db, [line.id for line in statement.lines if line.kind == "sale"])
     lines_by_customer: dict[UUID, list[StatementLineResponse]] = {}
     for line in statement.lines:
         lines_by_customer.setdefault(line.customer_id, []).append(
@@ -558,6 +572,7 @@ def get_credit_statement(
                 mode=line.mode,
                 bank_reference=line.bank_reference,
                 bank_status=bank_statuses.get(line.id),
+                products=_products_on(oil.get(line.id, [])),
             )
         )
 
@@ -854,6 +869,7 @@ def get_credit_customer_ledger(
     # when the old end is truncated -- see `LedgerPage`.
     outstanding = credit_service.outstanding(db, customer_id=customer_id)
     running = outstanding
+    oil = lines_by_slip(db, [row.id for row in page if row.kind == "sale"])
     entries: list[LedgerEntry] = []
     for row in page:
         entries.append(
@@ -867,6 +883,7 @@ def get_credit_customer_ledger(
                 balance_after=running,
                 is_reversal=row.reverses_id is not None,
                 created_at=row.created_at.isoformat(),
+                products=_products_on(oil.get(row.id, [])),
             )
         )
         running = running - row.balance_delta

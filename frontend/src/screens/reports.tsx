@@ -134,6 +134,7 @@ const ALERT_LABEL: Record<string, string> = {
   unreviewed_flagged_expenses: "Expenses awaiting review",
   reading_requires_review: "Reading flagged",
   open_shift_on_a_past_date: "Shift still open",
+  stock_missing: "Lube stock does not match",
 };
 
 export function AlertsScreen() {
@@ -177,7 +178,7 @@ export function AlertsScreen() {
                 key={`${alert.kind}-${alert.business_date}-${index}`}
                 type="button"
                 data-arrive
-                onClick={(event) => navigate(`/days/${alert.business_date}`, { shared: sharedSource(event) })}
+                onClick={(event) => navigate(alert.kind === "stock_missing" ? "/stock" : `/days/${alert.business_date}`, { shared: sharedSource(event) })}
                 className="pressable liftable flex w-full items-center gap-3 rounded-[var(--radius-card)] border border-warning bg-surface px-4 py-3.5 text-left shadow-1"
               >
                 <div className="min-w-0 grow">
@@ -204,7 +205,7 @@ export function AlertsScreen() {
           <p className="text-footnote text-ink-muted">{r.basis}</p>
           {/* §13.23's limitation, on the screen rather than only in the spec. */}
           <p className="mt-2 text-footnote text-ink-muted">
-            There is no dismiss. An alert clears when the thing it points at is dealt with: review the expense, reconcile the day, close the shift.
+            There is no dismiss. An alert clears when the thing it points at is dealt with: review the expense, reconcile the day, close the shift, explain the missing pack.
           </p>
         </Card>
       </div>

@@ -81,6 +81,7 @@ const cash = () => import("../screens/cash");
 const days = () => import("../screens/days");
 const reports = () => import("../screens/reports");
 const shortfalls = () => import("../screens/shortfalls");
+const stock = () => import("../screens/stock");
 const flagged = () => import("../screens/flagged_expenses");
 const credit = () => import("../screens/credit");
 const openingBalances = () => import("../screens/credit_opening_balances");
@@ -89,6 +90,7 @@ const bank = () => import("../screens/bank");
 const summary = () => import("../screens/summary");
 const admin = () => import("../screens/admin");
 const pricing = () => import("../screens/admin_pricing");
+const adminProducts = () => import("../screens/admin_products");
 const adminCustomers = () => import("../screens/admin_customers");
 const adminUsers = () => import("../screens/admin_users");
 const audit = () => import("../screens/audit_logs");
@@ -173,6 +175,10 @@ export const routes: RouteObject[] = [
             handle: tab("cash"),
             lazy: () => shortfalls().then((m) => ({ Component: m.ShortfallLedgerScreen })),
           },
+          { path: "stock", handle: tab("cash"), lazy: () => stock().then((m) => ({ Component: m.StockScreen })) },
+          { path: "stock/count", handle: tab("cash"), lazy: () => stock().then((m) => ({ Component: m.CountScreen })) },
+          { path: "stock/purchases", handle: tab("cash"), lazy: () => stock().then((m) => ({ Component: m.PurchasesScreen })) },
+          { path: "stock/products/:productId", handle: tab("cash"), lazy: () => stock().then((m) => ({ Component: m.ProductHistoryScreen })) },
           { path: "expenses/flagged", handle: tab("cash"), lazy: () => flagged().then((m) => ({ Component: m.FlaggedExpensesScreen })) },
 
           { path: "credit", handle: tab("credit"), lazy: () => credit().then((m) => ({ Component: m.CreditHubScreen })) },
@@ -217,6 +223,7 @@ export const routes: RouteObject[] = [
           { path: "admin/prices", handle: tab("admin"), lazy: () => pricing().then((m) => ({ Component: m.PricesScreen })) },
           { path: "admin/margins", handle: tab("admin"), lazy: () => pricing().then((m) => ({ Component: m.MarginsScreen })) },
           { path: "admin/categories", handle: tab("admin"), lazy: () => admin().then((m) => ({ Component: m.CategoriesScreen })) },
+          { path: "admin/products", handle: tab("admin"), lazy: () => adminProducts().then((m) => ({ Component: m.ProductsScreen })) },
           { path: "admin/customers", handle: tab("admin"), lazy: () => adminCustomers().then((m) => ({ Component: m.CustomersScreen })) },
           { path: "admin/shift-templates", handle: tab("admin"), lazy: () => admin().then((m) => ({ Component: m.ShiftTemplatesScreen })) },
           { path: "admin/bank-accounts", handle: tab("admin"), lazy: () => admin().then((m) => ({ Component: m.BankAccountsScreen })) },

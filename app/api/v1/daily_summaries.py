@@ -100,6 +100,7 @@ class SummaryResponse(BaseModel):
     cash_expenses: Decimal
     bank_deposits_total: Decimal
     shortfalls_booked: Decimal
+    cash_stock_purchases: Decimal
 
     is_finalised: bool
     requires_review: bool
@@ -173,6 +174,7 @@ def _to_response(row: DailyCashSummary) -> SummaryResponse:
         cash_expenses=row.cash_expenses,
         bank_deposits_total=row.bank_deposits_total,
         shortfalls_booked=row.shortfalls_booked,
+        cash_stock_purchases=row.cash_stock_purchases,
         is_finalised=row.is_finalised,
         requires_review=row.requires_review,
         review_note=row.review_note,
@@ -435,6 +437,7 @@ def create_summary(
         cash_expenses=totals.cash_expenses,
         bank_deposits_total=totals.bank_deposits_total,
         shortfalls_booked=totals.shortfalls_booked,
+        cash_stock_purchases=totals.cash_stock_purchases,
         notes=payload.notes,
         created_by=actor.user.id,
     )
