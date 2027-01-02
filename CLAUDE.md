@@ -4344,6 +4344,9 @@ alembic downgrade -1
 railway config plan
 railway config apply
 
+# Back up the live database to ~/HiSahab-backups, and prove the copy restores (read-only; needs Docker)
+railway run --no-local --service hisahab-api --environment production -- bash scripts/backup_db.sh
+
 # Cleanup orphaned attachments
 python -m app.jobs.cleanup_attachments
 
