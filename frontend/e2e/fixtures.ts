@@ -74,13 +74,13 @@ export const expenses: Schemas["ExpensePage"] = {
   items: [
     {
       id: "exp-1", shift_id: SHIFT_ID, category_id: "cat-1", category_code: "TEA", mode: "cash", amount: "240.00",
-      description: "Tea for the forecourt", paid_to: null, attachment_id: null, receipt_required: false,
+      description: "Tea for the forecourt", paid_to: null, salesman_id: null, attachment_id: null, receipt_required: false,
       reverses_id: null, reversal_reason: null, is_reversed: false, requires_review: false, reviewed_by: null,
       reviewed_at: null, review_note: null,
     },
     {
       id: "exp-2", shift_id: SHIFT_ID, category_id: "cat-2", category_code: "MAINTENANCE", mode: "cash", amount: "1850.00",
-      description: "Dispenser belt replaced", paid_to: "Gill Engineering", attachment_id: null, receipt_required: false,
+      description: "Dispenser belt replaced", paid_to: "Gill Engineering", salesman_id: null, attachment_id: null, receipt_required: false,
       reverses_id: null, reversal_reason: null, is_reversed: false, requires_review: true, reviewed_by: null,
       reviewed_at: null, review_note: null,
     },
@@ -260,9 +260,10 @@ export const purchases: Schemas["PurchasePage"] = {
 };
 
 export const categories: Schemas["ExpenseCategoryResponse"][] = [
-  { id: "cat-1", code: "TEA", display_name: "Tea", requires_receipt: false, is_active: true },
-  { id: "cat-2", code: "MAINTENANCE", display_name: "Maintenance", requires_receipt: false, is_active: true },
-  { id: "cat-3", code: "OTHER", display_name: "Other", requires_receipt: true, is_active: true },
+  { id: "cat-4", code: "SALARY", display_name: "Salary", requires_receipt: false, is_salary: true, is_active: true },
+  { id: "cat-1", code: "TEA", display_name: "Tea", requires_receipt: false, is_salary: false, is_active: true },
+  { id: "cat-2", code: "MAINTENANCE", display_name: "Maintenance", requires_receipt: false, is_salary: false, is_active: true },
+  { id: "cat-3", code: "OTHER", display_name: "Other", requires_receipt: true, is_salary: false, is_active: true },
 ];
 
 export const fuelTypes: Schemas["FuelTypeResponse"][] = [
@@ -873,5 +874,61 @@ export const auditPage: Schemas["AuditLogPage"] = {
       id: "al-1", table_name: "fuel_prices", record_id: "fp-2", action: "insert", changed_by: ME_ID, changed_at: "2026-10-01T09:00:00Z",
       request_id: "req-1", old_values: null, new_values: { fuel_type_id: "ft-1", rate_per_unit: "103.81", effective_from: "2026-09-15T00:30:00+00:00" },
     },
+  ],
+};
+
+/* --- attendance and salaries (Phase 34) --- */
+
+const MAN = { phone: null, is_active: true, pay_amount: "14000.00", per_duties: 15, starts_on: "2026-11-01", owed_at_start: "0.00" };
+export const RAMESH_ID = "sm-ramesh";
+export const salesmen: Schemas["SalesmanResponse"][] = [
+  { ...MAN, id: RAMESH_ID, full_name: "Ramesh" },
+  { ...MAN, id: "sm-suresh", full_name: "Suresh Kumar Aggarwal" },
+  { ...MAN, id: "sm-vikram", full_name: "Vikram" },
+  { ...MAN, id: "sm-mohan", full_name: "Mohan", starts_on: null, owed_at_start: null },
+];
+const crewA = [RAMESH_ID, "sm-suresh"];
+const crewB = ["sm-vikram", "sm-mohan"];
+/** December: entered to the 24th, the 6th not marked, crews alternating. */
+export const attendance: Schemas["AttendanceMonth"] = {
+  month: "2026-12", entered_up_to: "2026-12-24", days_not_entered: 7, unmarked_days: 1,
+  days: Array.from({ length: 31 }, (_, index) => {
+    const business_date = `2026-12-${String(index + 1).padStart(2, "0")}`;
+    if (index >= 24) return { business_date, state: "no_shift", present: [] };
+    if (index === 5) return { business_date, state: "not_marked", present: [] };
+    return { business_date, state: "marked", present: index % 2 === 0 ? crewA : crewB };
+  }),
+  salesmen: [
+    { id: RAMESH_ID, full_name: "Ramesh", is_active: true, duties: 12 },
+    { id: "sm-suresh", full_name: "Suresh Kumar Aggarwal", is_active: true, duties: 12 },
+    { id: "sm-vikram", full_name: "Vikram", is_active: true, duties: 11 },
+    { id: "sm-mohan", full_name: "Mohan", is_active: true, duties: 11 },
+  ],
+};
+export const recentCrews: Schemas["CrewDay"][] = [
+  { business_date: "2026-12-23", present: crewA },
+  { business_date: "2026-12-22", present: crewB },
+];
+const coverage = { entered_up_to: "2026-12-24", days_not_entered: 7, unmarked_days: 1 };
+const khataRow = { is_active: true, missing: null, duties: 12, owed_before: "10000.00", earned: "11200.00", paid: "10000.00", owed_at_end: "11200.00", owed_now: "11200.00" };
+export const khata: Schemas["KhataPage"] = {
+  ...coverage, month: "2026-12", owed_now_total: null,
+  rows: [
+    { ...khataRow, salesman_id: RAMESH_ID, full_name: "Ramesh" },
+    { ...khataRow, salesman_id: "sm-suresh", full_name: "Suresh Kumar Aggarwal", paid: "23200.00", owed_at_end: "-2000.00", owed_now: "-2000.00" },
+    { ...khataRow, salesman_id: "sm-vikram", full_name: "Vikram", duties: 11, owed_before: "0.00", earned: "10267.00", paid: "10267.00", owed_at_end: "0.00", owed_now: "0.00" },
+    { ...khataRow, salesman_id: "sm-mohan", full_name: "Mohan", duties: 11, missing: "no_starting_point", owed_before: null, earned: null, paid: "0.00", owed_at_end: null, owed_now: null },
+  ],
+  other_salaries: [{ expense_id: "exp-9", shift_id: SHIFT_ID, business_date: "2026-12-05", amount: "9000.00", mode: "bank_transfer", paid_to: "Kamla, cleaner", description: "November salary" }],
+};
+export const oneKhata: Schemas["SalesmanKhata"] = {
+  ...coverage, salesman: salesmen[0]!, owed_now: "11200.00", missing: null, truncated: false,
+  months: [
+    { month: "2026-12", owed_before: "10000.00", duties: 12, earned: "11200.00", paid: "10000.00", owed_at_end: "11200.00" },
+    { month: "2026-11", owed_before: "0.00", duties: 15, earned: "14000.00", paid: "4000.00", owed_at_end: "10000.00" },
+  ],
+  payments: [
+    { expense_id: "pay-3", shift_id: SHIFT_ID, business_date: "2026-12-03", amount: "10000.00", mode: "cash", description: "Salary for November", is_cancelled: false, cancels_another: false },
+    { expense_id: "pay-1", shift_id: SHIFT_ID, business_date: "2026-11-12", amount: "4000.00", mode: "upi", description: "Advance", is_cancelled: false, cancels_another: false },
   ],
 };

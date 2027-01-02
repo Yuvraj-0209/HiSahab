@@ -117,6 +117,11 @@ class Expense(Base):
         sa.Index("ix_expenses_shift", "shift_id"),
         sa.Index("ix_expenses_shift_category", "shift_id", "category_id"),
         sa.Index(
+            "ix_expenses_salesman",
+            "salesman_id",
+            postgresql_where=sa.text("salesman_id IS NOT NULL"),
+        ),
+        sa.Index(
             "ix_expenses_review",
             "requires_review",
             postgresql_where=sa.text("requires_review"),
@@ -142,6 +147,11 @@ class Expense(Base):
     # §6.11. Nullable -- a receipt was never mandatory on an expense, only on a credit sale
     # (§6.6). Immutable once set: enforced in the API, since a CHECK cannot see a row's
     # previous value.
+    # Phase 34. Set on a salary paid to a salesman: this one row is both the locker's and his
+    # khata's (§6.13). Carried onto a reversal, so a cancelled salary nets out of both.
+    salesman_id: Mapped[UUID | None] = mapped_column(
+        sa.UUID(), sa.ForeignKey("salesmen.id"), nullable=True
+    )
     attachment_id: Mapped[UUID | None] = mapped_column(
         sa.UUID(), sa.ForeignKey("attachments.id"), nullable=True
     )

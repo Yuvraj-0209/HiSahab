@@ -82,6 +82,10 @@ class ExpenseCategory(Base):
     requires_receipt: Mapped[bool] = mapped_column(
         sa.Boolean(), nullable=False, server_default=sa.text("false")
     )
+    # Phase 34: an expense here is somebody's salary, so it must say whose (§6.13).
+    is_salary: Mapped[bool] = mapped_column(
+        sa.Boolean(), nullable=False, server_default=sa.text("false")
+    )
     is_active: Mapped[bool] = mapped_column(
         sa.Boolean(), nullable=False, server_default=sa.text("true")
     )

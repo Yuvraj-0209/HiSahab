@@ -365,7 +365,7 @@ def reverse_opening_balance(
     )
     if replay is not None:
         return JSONResponse(
-            status_code=replay.response_status or 201, content=replay.response_body
+            status_code=replay.status_code, content=replay.body
         )
 
     try:

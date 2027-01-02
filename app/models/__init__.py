@@ -38,6 +38,7 @@ from app.models.product import (
     ProductPurchaseLine,
 )
 from app.models.reading import NozzleReading
+from app.models.salesman import Salesman, SalesmanDuty, SalesmanOpeningBalance, SalesmanPayRate
 from app.models.shift import OutletShiftTemplate, Shift
 from app.models.shortfall import SalesmanShortfall, SalesmanShortfallSettlement
 from app.models.user import OutletMembership, UserProfile
@@ -73,6 +74,10 @@ __all__ = [
     "ProductPrice",
     "ProductPurchase",
     "ProductPurchaseLine",
+    "Salesman",
+    "SalesmanDuty",
+    "SalesmanOpeningBalance",
+    "SalesmanPayRate",
     "SalesmanShortfall",
     "SalesmanShortfallSettlement",
     "Shift",

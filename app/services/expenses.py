@@ -499,6 +499,7 @@ def reverse(
     actor_id: UUID,
     replacement_amount: Decimal | None = None,
     replacement_paid_to: str | None = None,
+    replacement_payee: tuple[UUID | None, str | None] | None = None,
     receipt_threshold: Decimal,
 ) -> tuple[Expense, Expense | None]:
     """Cancel an expense by appending, never by editing (§6.9).
@@ -552,6 +553,7 @@ def reverse(
         amount=-original.amount,
         description=original.description,
         paid_to=original.paid_to,
+        salesman_id=original.salesman_id,
         reverses_id=original.id,
         reversal_reason=reason,
         created_by=actor_id,
@@ -578,17 +580,23 @@ def reverse(
                 ),
             )
 
+        # Phase 34. A salary stays on the same man's khata unless the caller named somebody else,
+        # and while it does, his name is not free text to be typed over.
+        if replacement_payee is not None:
+            salesman_id, paid_to = replacement_payee
+        elif original.salesman_id is not None or replacement_paid_to is None:
+            salesman_id, paid_to = original.salesman_id, original.paid_to
+        else:
+            salesman_id, paid_to = None, replacement_paid_to
+
         replacement = Expense(
             shift_id=original.shift_id,
             category_id=original.category_id,
             mode=original.mode,
             amount=replacement_amount,
             description=original.description,
-            paid_to=(
-                replacement_paid_to
-                if replacement_paid_to is not None
-                else original.paid_to
-            ),
+            salesman_id=salesman_id,
+            paid_to=paid_to,
             attachment_id=original.attachment_id,
             receipt_required=replacement_receipt_required,
             created_by=actor_id,

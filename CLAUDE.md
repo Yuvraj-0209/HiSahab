@@ -360,6 +360,8 @@ Per-phase landing schedule:
 | 33 | `products`, `product_purchases` | **Yes** — a purchase paid by bank has no parent shift |
 | 33 | `product_prices`, `product_counts` | No — derivable via `product_id` |
 | 33 | `product_purchase_lines` | No — derivable via `purchase_id` |
+| 34 | `salesmen` | **Yes** |
+| 34 | `salesman_pay_rates`, `salesman_duties`, `salesman_opening_balances` | No — derivable via `salesman_id` |
 
 **Unique constraints are the expensive part**, not the columns. Each one below is
 cheap now and horrible to change once there is data. They are written into §5.1–§5.3
@@ -541,6 +543,7 @@ Dispensers are deliberately *not* a separate table in V1 (YAGNI — a label suff
 - `code` — text, e.g. `TEA`, `ELECTRICITY`; **immutable once created**
 - `display_name` — text
 - `requires_receipt` — boolean, NOT NULL, default false — see §6.11
+- `is_salary` — boolean, NOT NULL, default false. **Phase 34.** The form asks which salesman was paid (§6.13)
 - `is_active` — boolean
 - Unique constraint on `(outlet_id, code)`
 
@@ -1067,6 +1070,29 @@ reason, audited: a count is an observation, not a money row.
 `credit_sale_id`. All null on a plain amount-and-note row. On a product row the database checks that
 `amount = quantity × unit_price` and that a price other than the list price carries a reason.
 `credit_sale_id` ties a line to the udhaar slip it was sold on.
+
+### 5.2b Salesmen (Phase 34)
+
+Salesmen have **no login**, so they are not `user_profiles`. `shifts.attendant_id` and
+`salesman_shortfalls.salesman_id` still point at `user_profiles`: who answers for the drawer and who was
+on duty are different questions.
+
+**`salesmen`** — admin-managed. `outlet_id`, `full_name`, `phone` (nullable), `is_active`. Unique on
+`(outlet_id, lower(full_name))`.
+
+**`salesman_pay_rates`** — append-only. `salesman_id`, `pay_amount`, `per_duties`, `effective_from`
+(DATE), `entered_by`. ₹14,000 for 15 duties is stored as two numbers because ₹933.33 is not the rate.
+Lookup as `product_prices`: greatest date, last entered among equals.
+
+**`salesman_duties`** — `salesman_id`, `business_date`, `is_present`. Unique on both. An observation,
+corrected in place and audited, like `product_counts`. Marking a day writes a row for every active man, so
+"off" is an answer and a day with no rows is *not marked*. **It has no foreign key to `shifts`**: one
+would make every shift opened with its crew ticked un-voidable (§6.8).
+
+**`salesman_opening_balances`** — `credit_opening_balances`' shape and reasons (§5.2): `as_of_date`, a
+signed `amount`, §6.9's reversal pair, one live row per man, zero is an answer.
+
+**`expenses.salesman_id`** — nullable. Carried onto a reversal and its replacement.
 
 ### 5.3 Supporting tables
 
@@ -1787,6 +1813,9 @@ money**, which is the whole of the case for §3 rule 6's one exception.
 > the whole day at the old rate with no error anywhere. A deleted empty row leaves nothing for
 > any reader to forget.
 >
+> **Attendance goes with it. Phase 34.** Duties hang off the date, not the shift (§5.2b), so voiding the
+> date's only shift removes them in the same transaction and the audit row names who was ticked.
+>
 > **Void is not undo.** It reaches only a shift that never recorded anything. A shift that did
 > is closed and corrected like any other (§6.9), and the 409 says which tables to look in.
 
@@ -1910,6 +1939,29 @@ CHECK (reverses_id IS NOT NULL OR receipt_required = false OR attachment_id IS N
 - **Cost is oldest first**, so `starting value + purchases = cost of sales + cost of missing + value on
   the shelf` holds to the paisa. A sale with no known cost makes the margin `null`, never `0`.
 - **Nothing here is stored.** Stock, missing and cost are computed on read, §6.6's rule.
+
+### 6.13 Attendance and salesman pay (Phase 34)
+
+```
+earned(month) = Σ over his duties that month of pay_amount ÷ per_duties on that date,
+                added exactly and rounded ONCE to the whole rupee
+owed(salesman) = live opening balance + Σ earned(months) − Σ expenses.amount with his salesman_id
+```
+
+- Everything counts from his opening balance's `as_of_date`. Without one the khata is `null`, never 0.
+- **Computed, never stored** (§6.6). Every expense row counts, reversals included.
+- **Rounding each duty first is wrong**: 15 × 933.33 is ₹13,999.95.
+- A duty with no rate in effect makes that month and everything after it `null`, never 0.
+- **The khata knows only the days that were entered.** Days are typed late (§4.7), so it always travels
+  with the last day entered, how many days are missing since, and how many are not marked. Duties *and
+  payments* on a missing day are absent; paying from a stale khata pays an advance twice.
+- **Names are never pre-ticked** when a shift opens (§4.7). "Same as" a date is a tap, so it is an answer.
+- A duty needs a date with a shift. Voiding a date's only shift deletes its duties in that transaction,
+  and the void's audit row names them.
+- **§6.4 is unchanged.** A salary is an ordinary expense; one row feeds the locker and the khata. A cash
+  shortage is never taken out of pay by the system.
+- Naming the salesman on a past salary payment changes only `salesman_id`, so it is allowed on a locked
+  shift, by an admin, once. Changing it afterwards is a reversal (§6.9).
 
 ---
 
@@ -2038,6 +2090,8 @@ the §5.0 decision, and retrofitting it into every endpoint later would be worse
 | List products and prices (to fill a form — **no cost, no stock**) | ✅ | ✅ | ✅ |
 | Record stock purchases and shelf counts; read stock, cost and missing (§6.12) | ❌ | ✅ | ✅ |
 | Manage products and their prices | ❌ | ❌ | ✅ |
+| Mark or correct attendance; read the grid, salesmen's pay and khatas (§6.13) | ❌ | ✅ | ✅ |
+| Manage salesmen, their pay and starting balances; name a past salary payment | ❌ | ❌ | ✅ |
 | Upload a receipt against an open shift (§7.2) | own only | any | any |
 | Read a receipt's signed URL (§7.3) | own only | any | any |
 | Read own shift | ✅ | ✅ | ✅ |
@@ -2327,6 +2381,15 @@ test suite would give false confidence about exactly the rules that matter most.
 - Oldest-first costing ties out to the paisa, including a line cost that does not divide evenly
 - Cancelling a slip cancels its oil lines; an oil line on a slip cannot be cancelled alone
 - An attendant sees no cost or stock; the expected number is absent before a count is saved
+
+*Attendance and pay (§6.13, Phase 34)*
+- 15 duties is ₹14,000, 16 is ₹14,933, 13 is ₹12,133; a mid-month rate change prices each duty by its date
+- An unmarked day is reported as unmarked, never as an absence
+- A cash salary lowers `expected_closing` and the khata once each; a bank one only the khata
+- A cancelled salary comes back onto the khata; a corrected one can move to another man
+- No opening balance → `null`; entries before `as_of_date` are not counted
+- A shift opened with its crew ticked can still be voided, and the duties go with it
+- Naming a past salary leaves every cash figure unchanged
 
 *Voiding an empty shift (§6.8, Phase 27)*
 - An admin voids an empty open shift: the row is gone, and exactly one `status_change` audit
@@ -2978,6 +3041,11 @@ ahead — no empty modules for later phases.
     It also closes a live trap: oil given on udhaar had to be typed twice, and the second entry being
     forgotten hid a shortage of exactly the oil's price.
 
+34. **Attendance and salesman pay** — one migration, four tables, one column on `expenses` and one on
+    `expense_categories`. Salesmen are paid ₹14,000 for 15 duties and the app could say neither how many a
+    man did nor what he was still owed. §5.2b and §6.13 hold the rules; `docs/phase-34-plan.md` the
+    decisions. It also adds the **Status** tab, which holds attendance and lube stock.
+
 ---
 
 ## 12. Explicitly Out of Scope for V1
@@ -3034,7 +3102,8 @@ and ask.
   > produces no row anywhere else, which is how the rule one paragraph up stays true by
   > construction rather than by discipline.
 - GST, invoicing, statutory reporting
-- Payroll, attendance
+- Statutory payroll: PF, ESI, tax, payslips, leave, overtime. *(Phase 34 brought in attendance and
+  per-duty pay for salesmen, and nothing else.)*
 - Multi-outlet *features* — switching UI, cross-outlet reporting, RLS policies.
   The **schema** is already outlet-ready; see §5.0. Do not build the features, and
   do not remove the `outlet_id` columns.
@@ -3685,6 +3754,10 @@ future reader must be able to tell the difference.
     correction arriving, not drift, and the audit log holds who typed it. Purchases on one date are
     consumed in the order they were typed. §6.12, §13.41
 
+50. **Only whole duties, and only from entered days.** Phase 34. No half duties, and nothing is guessed for
+    a day not typed up. Correcting an old day's attendance changes that month's earnings, which is the
+    correction arriving (§13.49's reasoning). §6.13
+
 ---
 
 ## 14. Guardrails for Claude Code
@@ -4137,6 +4210,9 @@ to occur on this specific project.
   no backfill or report may guess. Only a linked `non_fuel_sales` row says oil was on the slip (§6.12)
 - **Show the expected stock beside an unsaved count, compare a count with days not yet entered, or book
   a missing bottle to a person.** Each one turns a question into an accusation (§4.7, §6.12)
+- **Show a khata without the last day entered beside it, pre-tick who was on duty, read an unmarked day as
+  an absence, or take a cash shortage out of pay.** Phase 34. Each one pays a man wrongly with a figure
+  that looks right (§6.13)
 - "Improve" the schema mid-implementation without flagging it first
 
 **Do:**

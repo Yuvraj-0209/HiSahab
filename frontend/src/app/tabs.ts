@@ -1,4 +1,4 @@
-/* The six tabs (moved out of Shell.tsx in Phase 24, so navigation.ts can read them without
+/* The seven tabs (moved out of Shell.tsx in Phase 24, so navigation.ts can read them without
  * importing the shell that uses it).
  *
  * Direct, specific names: what is inside, rather than an umbrella like "Home". The order runs
@@ -10,6 +10,7 @@
 import type { ComponentType } from "react";
 import {
   ChartPieSliceIcon,
+  ClipboardTextIcon,
   CurrencyInrIcon,
   GearSixIcon,
   NotebookIcon,
@@ -19,7 +20,7 @@ import {
 } from "@phosphor-icons/react";
 import type { Role } from "../lib/roles";
 
-export type TabId = "today" | "entry" | "cash" | "credit" | "summary" | "admin";
+export type TabId = "today" | "entry" | "cash" | "credit" | "summary" | "status" | "admin";
 
 export interface RouteHandle {
   tab?: TabId;
@@ -43,6 +44,8 @@ export const TABS: readonly Tab[] = [
   // Manager floor (§8): a customer's balance has never been an attendant's business.
   { id: "credit", label: "Credit", route: "/credit", role: "manager", Icon: NotebookIcon },
   { id: "summary", label: "Summary", route: "/summary", role: "manager", Icon: ChartPieSliceIcon },
+  // Phase 34: who worked, what they are owed, and what is on the shelf.
+  { id: "status", label: "Status", route: "/status", role: "manager", Icon: ClipboardTextIcon },
   { id: "admin", label: "Admin", route: "/admin", role: "admin", Icon: GearSixIcon },
 ];
 

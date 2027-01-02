@@ -176,6 +176,18 @@ export function stockResponses(): Responses {
   };
 }
 
+/** The Status tab: attendance and salaries (Phase 34). */
+export function statusResponses(): Responses {
+  return {
+    ...todayResponses("open"),
+    "GET /salesmen": fixture.salesmen,
+    "GET /attendance": fixture.attendance,
+    "GET /attendance/recent": fixture.recentCrews,
+    "GET /salesmen/khata": fixture.khata,
+    [`GET /salesmen/${fixture.RAMESH_ID}/khata`]: fixture.oneKhata,
+  };
+}
+
 /** Everything the Credit tab and its Bank screens read. */
 export function creditResponses(): Responses {
   return {
@@ -213,6 +225,8 @@ export function adminResponses(): Responses {
     "GET /fuel-margins": fixture.marginsHistory,
     "GET /expense-categories": fixture.categories,
     "GET /products": fixture.products,
+    "GET /salesmen": fixture.salesmen,
+    [`GET /salesmen/${fixture.RAMESH_ID}/pay-rates`]: [{ id: "pr-1", pay_amount: "14000.00", per_duties: 15, effective_from: "2026-11-01" }],
     "GET /shift-templates": fixture.shiftTemplates,
     "GET /bank-accounts": fixture.bankAccounts,
     "GET /credit-customers/outstanding": fixture.outstandingCustomers,

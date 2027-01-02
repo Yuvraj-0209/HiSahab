@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncIterator, Callable, Iterator
 from datetime import date, datetime, time, timedelta, timezone
+from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -1276,6 +1277,7 @@ def make_expense(engine: Engine) -> Iterator[Callable[..., UUID]]:
         requires_review: bool = False,
         created_by: UUID | None = None,
         attachment_id: UUID | None = None,
+        salesman_id: UUID | None = None,
         # §6.11's answer, snapshotted at insert on a real row. Defaulting false here keeps
         # every existing fixture call satisfying `ck_expenses_receipt_required_has_attachment`
         # without having to name a receipt it doesn't have.
@@ -1302,13 +1304,14 @@ def make_expense(engine: Engine) -> Iterator[Callable[..., UUID]]:
                 text(
                     "INSERT INTO expenses (id, shift_id, category_id, mode, amount, "
                     "description, paid_to, reverses_id, reversal_reason, "
-                    "requires_review, created_by, attachment_id, receipt_required) "
+                    "requires_review, created_by, attachment_id, receipt_required, salesman_id) "
                     "VALUES (:id, :shift_id, "
                     ":category_id, CAST(:mode AS expense_mode), "
                     "CAST(:amount AS numeric), :description, :paid_to, :reverses_id, "
                     ":reversal_reason, :requires_review, :created_by, :attachment_id, "
-                    ":receipt_required)"
+                    ":receipt_required, :salesman_id)"
                 ).bindparams(
+                    salesman_id=salesman_id,
                     id=expense_id,
                     shift_id=shift_id,
                     category_id=category_id,
@@ -2178,5 +2181,87 @@ def make_product(engine: Engine, make_user, clean_products) -> Callable[..., UUI
                     ).bindparams(id=product_id, price=price, by=make_user("admin"))
                 )
         return product_id
+
+    return _make
+
+
+# --- Phase 34: attendance and salesman pay ----------------------------------------------
+
+
+@pytest.fixture
+def clean_salesmen(engine: Engine) -> Iterator[None]:
+    """Remove every salesman row a test created. `make_salesman` brings it in.
+
+    List it (or `make_salesman`) AFTER `make_shift` and `clean_shifts` in a test's arguments:
+    fixtures tear down in reverse, and a salary expense points at both a shift and a salesman.
+    """
+    yield
+    with engine.begin() as connection:
+        for table in ("audit_logs", "salesman_pay_rates"):
+            connection.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER trg_{table}_append_only"))
+        for statement in (
+            "DELETE FROM audit_logs WHERE table_name IN ('salesmen', 'salesman_pay_rates', "
+            "'salesman_duties', 'salesman_opening_balances', 'expenses')",
+            "DELETE FROM expenses WHERE salesman_id IS NOT NULL AND reverses_id IS NOT NULL",
+            "DELETE FROM expenses WHERE salesman_id IS NOT NULL",
+            "DELETE FROM salesman_duties",
+            "DELETE FROM salesman_opening_balances WHERE reverses_id IS NOT NULL",
+            "DELETE FROM salesman_opening_balances",
+            "DELETE FROM salesman_pay_rates",
+            "DELETE FROM salesmen",
+            "DELETE FROM idempotency_keys",
+        ):
+            connection.execute(text(statement))
+        for table in ("audit_logs", "salesman_pay_rates"):
+            connection.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER trg_{table}_append_only"))
+
+
+@pytest.fixture
+def make_salesman(engine: Engine, make_user, clean_salesmen) -> Callable[..., UUID]:
+    """A salesman on ₹14,000 for 15 duties from 1 January 2026, unless `pay=None`.
+
+    `owed` and `start` set his khata's starting point; `duties` are dates he was present.
+    """
+    from app.core.config import get_settings
+
+    def _make(
+        name: str = "Ramesh", *, pay: str | None = "14000.00", per_duties: int = 15,
+        pay_from: str = "2026-01-01", owed: str | None = None, start: str = "2026-11-01",
+        duties: Any = (), is_active: bool = True, outlet_id: UUID | None = None,
+    ) -> UUID:
+        salesman_id = uuid4()
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO salesmen (id, outlet_id, full_name, is_active) "
+                    "VALUES (:id, :outlet, :name, :active)"
+                ).bindparams(
+                    id=salesman_id, outlet=outlet_id or get_settings().DEFAULT_OUTLET_ID,
+                    name=name, active=is_active,
+                )
+            )
+            if pay is not None:
+                connection.execute(
+                    text(
+                        "INSERT INTO salesman_pay_rates "
+                        "(salesman_id, pay_amount, per_duties, effective_from, entered_by) VALUES "
+                        "(:id, CAST(:pay AS numeric), :per, CAST(:since AS date), :by)"
+                    ).bindparams(id=salesman_id, pay=pay, per=per_duties, since=pay_from, by=make_user("admin"))
+                )
+            if owed is not None:
+                connection.execute(
+                    text(
+                        "INSERT INTO salesman_opening_balances (salesman_id, as_of_date, amount) "
+                        "VALUES (:id, CAST(:start AS date), CAST(:owed AS numeric))"
+                    ).bindparams(id=salesman_id, start=start, owed=owed)
+                )
+            for day in duties:
+                connection.execute(
+                    text(
+                        "INSERT INTO salesman_duties (salesman_id, business_date, is_present) "
+                        "VALUES (:id, CAST(:day AS date), true)"
+                    ).bindparams(id=salesman_id, day=day)
+                )
+        return salesman_id
 
     return _make

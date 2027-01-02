@@ -10,9 +10,10 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     attachments,
+    attendance,
     audit_logs,
-    bank_statements,
     bank_deposits,
+    bank_statements,
     cash_position,
     client_config,
     collections,
@@ -36,6 +37,7 @@ from app.api.v1 import (
     products,
     readings,
     reports,
+    salesmen,
     shift_templates,
     shifts,
     shortfalls,
@@ -160,6 +162,11 @@ api_router.include_router(reports.router)
 # UUID. Same trap as fuel_prices.py's "/current"; kept inside the module because both routes
 # live there and the fix belongs next to what it fixes.
 api_router.include_router(bank_statements.router)
+
+# Phase 34 -- attendance and salesman pay. /salesmen/khata is a static path, and there is no
+# GET /salesmen/{salesman_id} for it to be mistaken for.
+api_router.include_router(attendance.router)
+api_router.include_router(salesmen.router)
 
 # Phase 11 -- reading the audit trail. A single static path, /audit-logs, which collides with
 # nothing above and has no parameterised sibling, so the static-before-parameterised hazard

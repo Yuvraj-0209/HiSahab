@@ -51,6 +51,21 @@ _CONSTRAINT_ERRORS: dict[str, tuple[int, str, str]] = {
     # reads pg_constraint directly so the next table to grow a reversal is covered on the
     # day its migration lands, rather than the day someone remembers.
     # Phase 33. The index is on lower(name), lower(pack_size), so it also catches a case change.
+    "uq_salesmen_outlet_name": (
+        409,
+        "SALESMAN_EXISTS",
+        "A salesman with that name already exists.",
+    ),
+    "uq_salesman_duties_man_date": (
+        409,
+        "ATTENDANCE_ALREADY_MARKED",
+        "Somebody else just marked this day. Open it again to see what they saved.",
+    ),
+    "uq_salesman_opening_balances_reverses_id": (
+        409,
+        "ALREADY_REVERSED",
+        "This starting balance has already been corrected.",
+    ),
     "uq_products_outlet_name_pack": (
         409,
         "PRODUCT_EXISTS",

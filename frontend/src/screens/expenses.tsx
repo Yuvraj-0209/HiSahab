@@ -20,10 +20,16 @@
  * A fuel restock, a tanker settlement or an IOCL/PAD payment is a bank movement, and filing one
  * as an expense makes §6.4 invent a cash shortage that never happened (§14). Categories are
  * admin data now, so the warning sits where the choice is made.
+ *
+ * ## A salary asks who was paid (Phase 34, §6.13)
+ *
+ * One entry lowers the locker and that salesman's khata. "Someone else" is a manager's or a cleaner's
+ * salary, which touches nobody's khata and needs a name. An attendant cannot read the list, so they type
+ * a name and an admin can tie it to the khata later.
  */
 
 import { useRef, useState } from "react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { PlusIcon } from "@phosphor-icons/react";
 import { api } from "../api/client";
 import { useApiQuery, useRefreshApi } from "../api/queries";
@@ -37,7 +43,7 @@ import { satisfies } from "../lib/roles";
 import { Arrive } from "../ui/Arrive";
 import { Amount } from "../ui/Amount";
 import { reportFailure } from "../ui/feedback";
-import { SelectField, TextField, useForm } from "../ui/form";
+import { type FormState, SelectField, TextField, useForm } from "../ui/form";
 import { Button, Card, Empty, ErrorCard, ListRow, Pill, SectionLabel, Skeleton, TruncationNotice } from "../ui/primitives";
 import { ReceiptButton } from "../ui/receipt";
 import { ReceiptUpload, UPLOADING_REASON } from "../ui/ReceiptUpload";
@@ -48,6 +54,7 @@ import { notify } from "../ui/toast";
 
 type Expense = Schemas["ExpenseResponse"];
 type Category = Schemas["ExpenseCategoryResponse"];
+type Man = Schemas["SalesmanResponse"];
 
 const MODES = [
   { value: "cash", label: "Cash, out of the drawer" },
@@ -64,7 +71,14 @@ export function ExpensesScreen() {
   const page = useApiQuery<Schemas["ExpensePage"]>(`/shifts/${shiftId}/expenses`);
   const shift = useApiQuery<Schemas["ShiftResponse"]>(`/shifts/${shiftId}`);
   const categories = useApiQuery<Category[]>("/expense-categories");
-  const [action, setAction] = useState<Action | null>(null);
+  // "Record salary" on a salesman's page lands here with the form open and that name chosen.
+  const [params, setParams] = useSearchParams();
+  const salaryFor = params.get("salary");
+  const [action, setAction] = useState<Action | null>(salaryFor ? { kind: "edit", expense: null } : null);
+  const close = () => {
+    setAction(null);
+    if (salaryFor) setParams({}, { replace: true });
+  };
   // A saved expense, a reversal pair, a review: the rows move to their new places (Phase 24).
   const list = useRef<HTMLDivElement>(null);
   useFlipList(list, (page.data?.items ?? []).map((e) => `${e.id}:${e.requires_review}:${e.reviewed_at ?? ""}`).join("|"));
@@ -144,7 +158,7 @@ export function ExpensesScreen() {
 
       <Sheet
         open={action !== null}
-        onClose={() => setAction(null)}
+        onClose={close}
         title={
           action?.kind === "reverse"
             ? "Reverse expense"
@@ -156,9 +170,11 @@ export function ExpensesScreen() {
         }
       >
         {action?.kind === "edit" ? (
-          <ExpenseForm shiftId={shiftId} existing={action.expense} categories={categories.data} onDone={() => setAction(null)} />
+          <ExpenseForm shiftId={shiftId} existing={action.expense} categories={categories.data} isManager={isManager} salaryFor={salaryFor} onDone={close} />
         ) : null}
-        {action?.kind === "reverse" ? (
+        {action?.kind === "reverse" && action.expense.salesman_id ? (
+          <SalaryReversal shiftId={shiftId} expense={action.expense} onDone={close} />
+        ) : action?.kind === "reverse" ? (
           <ReversalForm
             path={`/shifts/${shiftId}/expenses/${action.expense.id}/reversals`}
             amount={action.expense.amount}
@@ -237,15 +253,71 @@ function ExpenseCard({
   );
 }
 
+const SOMEONE_ELSE = "someone-else";
+
+function SalesmanField<T extends { salesman_id: string }>({ form, men, failed }: { form: FormState<T>; men: Man[]; failed: boolean }) {
+  return (
+    <SelectField
+      form={form as unknown as FormState<{ salesman_id: string }>}
+      name="salesman_id"
+      label="Who was paid?"
+      options={[
+        { value: "", label: "Choose…" },
+        ...men.map((man) => ({ value: man.id, label: man.is_active ? man.full_name : `${man.full_name} (has left)` })),
+        { value: SOMEONE_ELSE, label: "Someone else" },
+      ]}
+      hint={failed ? "The list of salesmen could not be loaded. Close this and try again." : "A salesman's salary also comes off what they are owed."}
+    />
+  );
+}
+
+/** Correcting a salary: the amount, and whose khata it belongs to. */
+function SalaryReversal({ shiftId, expense, onDone }: { shiftId: string; expense: Expense; onDone: () => void }) {
+  const men = useApiQuery<Man[]>("/salesmen");
+  const form = useForm({ amount: "", salesman_id: expense.salesman_id ?? "", paid_to: "" });
+  const other = form.values.salesman_id === SOMEONE_ELSE;
+  return (
+    <ReversalForm
+      path={`/shifts/${shiftId}/expenses/${expense.id}/reversals`}
+      amount={expense.amount}
+      description={[expense.paid_to, expense.description].filter(Boolean).join(" · ")}
+      correction={{
+        fields: (
+          <>
+            <TextField form={form} name="amount" label="Corrected amount (optional)" inputMode="decimal" hint="Leave blank to cancel the payment outright. If only the name is wrong, enter the same amount again." />
+            <SalesmanField form={form} men={men.data ?? []} failed={men.isError} />
+            {other ? <TextField form={form} name="paid_to" label="Name" required /> : null}
+          </>
+        ),
+        body: () => {
+          const { amount, salesman_id, paid_to } = form.values;
+          if (!amount.trim()) return salesman_id === expense.salesman_id ? null : "Enter the amount again to move this payment to another name.";
+          if (!salesman_id) return "Choose who was paid.";
+          if (other && !paid_to.trim()) return "Enter the name of whoever was paid.";
+          return {
+            replacement_amount: amount.trim(),
+            ...(other ? { replacement_salesman_id: null, replacement_paid_to: paid_to.trim() } : { replacement_salesman_id: salesman_id }),
+          } satisfies Omit<Schemas["ExpenseReversal"], "reason">;
+        },
+      }}
+      onDone={onDone}
+    />
+  );
+}
+
 function ExpenseForm({
   shiftId,
   existing,
   categories,
+  isManager,
+  salaryFor,
   onDone,
 }: {
   shiftId: string;
   existing: Expense | null;
   categories: Category[];
+  isManager: boolean;
+  salaryFor: string | null;
   onDone: () => void;
 }) {
   const { config } = useSession();
@@ -253,11 +325,13 @@ function ExpenseForm({
   const refresh = useRefreshApi();
   const active = categories.filter((category) => category.is_active);
   const form = useForm({
-    category_id: existing?.category_id ?? "",
+    category_id: existing?.category_id ?? (salaryFor ? (active.find((entry) => entry.is_salary)?.id ?? "") : ""),
     mode: existing?.mode ?? "",
     amount: existing?.amount ?? "",
     description: existing?.description ?? "",
-    paid_to: existing?.paid_to ?? "",
+    // A salesman's name is stored in paid_to as well; it is not this form's to edit.
+    paid_to: existing?.salesman_id ? "" : (existing?.paid_to ?? ""),
+    salesman_id: existing ? (existing.salesman_id ?? SOMEONE_ELSE) : (salaryFor ?? ""),
   });
   const [attachmentId, setAttachmentId] = useState<string | null>(existing?.attachment_id ?? null);
   const [uploading, setUploading] = useState(false);
@@ -267,6 +341,10 @@ function ExpenseForm({
   // warning", never "zero" -- the server still decides either way.
   const threshold = config?.expense_receipt_threshold ?? null;
   const category = active.find((entry) => entry.id === form.values.category_id);
+  const isSalary = existing ? existing.salesman_id !== null || Boolean(category?.is_salary) : Boolean(category?.is_salary);
+  const asksWhom = isSalary && isManager;
+  const men = useApiQuery<Man[]>("/salesmen", undefined, { enabled: asksWhom });
+  const needsName = isSalary && (!isManager || form.values.salesman_id === SOMEONE_ELSE);
   const typed = form.values.amount.trim();
   const overThreshold = threshold !== null && /^\d+(\.\d+)?$/.test(typed) && compareMoney(typed, threshold) > 0;
   const required = Boolean(category?.requires_receipt) || overThreshold;
@@ -276,14 +354,19 @@ function ExpenseForm({
     const values = form.values;
     if (!values.category_id) return form.setError("category_id", "Choose a category.");
     if (!values.mode) return form.setError("mode", "Choose how it was paid.");
+    if (asksWhom && !values.salesman_id) return form.setError("salesman_id", "Choose who was paid.");
+    if (needsName && !values.paid_to.trim()) return form.setError("paid_to", "Enter the name of whoever was paid.");
+    const salesman = asksWhom && values.salesman_id !== SOMEONE_ELSE ? values.salesman_id : null;
 
     setBusy(true);
     try {
       if (existing) {
         // category_id is not editable (ExpenseUpdate forbids it): the category a row was filed
         // under is part of what history said.
-        const { category_id: _ignored, ...changes } = form.changes();
+        const { category_id: _ignored, salesman_id: whom, ...changes } = form.changes();
         const body: Schemas["ExpenseUpdate"] = changes as Schemas["ExpenseUpdate"];
+        if (salesman) delete body.paid_to;
+        if (asksWhom && whom !== undefined) body.salesman_id = salesman;
         // §5.2: an attachment may be added while none exists, never swapped.
         if (attachmentId && !existing.attachment_id) body.attachment_id = attachmentId;
         if (Object.keys(body).length === 0) {
@@ -298,7 +381,8 @@ function ExpenseForm({
           amount: values.amount,
           description: values.description,
         };
-        if (values.paid_to) body.paid_to = values.paid_to;
+        if (salesman) body.salesman_id = salesman;
+        else if (values.paid_to) body.paid_to = values.paid_to;
         if (attachmentId) body.attachment_id = attachmentId;
         await submission.run(body);
       }
@@ -328,6 +412,8 @@ function ExpenseForm({
           hint="Never file a tanker delivery or an IOCL/PAD settlement here. That money leaves the bank, not the drawer."
         />
       )}
+      {asksWhom ? <SalesmanField form={form} men={men.data ?? []} failed={men.isError} /> : null}
+      {needsName ? <TextField form={form} name="paid_to" label="Name" required /> : null}
       <SelectField
         form={form}
         name="mode"
@@ -337,7 +423,7 @@ function ExpenseForm({
       />
       <TextField form={form} name="amount" label="Amount" inputMode="decimal" required />
       <TextField form={form} name="description" label="What was it for?" required hint="3 to 500 characters." />
-      <TextField form={form} name="paid_to" label="Paid to (optional)" />
+      {isSalary ? null : <TextField form={form} name="paid_to" label="Paid to (optional)" />}
       <ReceiptUpload
         shiftId={shiftId}
         attachmentId={attachmentId}

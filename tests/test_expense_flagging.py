@@ -66,7 +66,7 @@ async def test_the_single_row_threshold_is_strictly_greater_than(
 
     response = await _post(
         client, shift, auth_headers(attendant), f"boundary-{amount}",
-        category="salary", amount=amount,
+        category="salary", amount=amount, paid_to="Office staff",
     )
 
     assert response.status_code == 201

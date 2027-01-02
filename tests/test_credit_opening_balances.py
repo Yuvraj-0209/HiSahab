@@ -486,3 +486,16 @@ async def test_an_opening_balance_counts_toward_the_credit_limit(
     exact = await sale("2600.00")
     assert exact.status_code == 201, exact.text
     assert _outstanding(customer) == Decimal("15000.00")
+
+
+async def test_a_retried_correction_answers_as_the_first_one_did(
+    client, make_user, auth_headers, make_credit_customer, make_credit_opening_balance
+):
+    """§6.10. The retry used to be a 500: the correction had landed and the screen said it had not."""
+    headers = {**auth_headers(make_user("admin")), "Idempotency-Key": str(uuid4())}
+    balance = make_credit_opening_balance(make_credit_customer(), amount="100.00")
+    url, body = f"/api/v1/credit-opening-balances/{balance}/reversals", {"reason": "Typed wrong"}
+    first = await client.post(url, json=body, headers=headers)
+    assert first.status_code == 201, first.text
+    again = await client.post(url, json=body, headers=headers)
+    assert (again.status_code, again.json()) == (201, first.json())

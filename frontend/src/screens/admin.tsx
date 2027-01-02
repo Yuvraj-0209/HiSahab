@@ -40,6 +40,7 @@ import {
   PlusIcon,
   TagIcon,
   UserGearIcon,
+  UsersThreeIcon,
 } from "@phosphor-icons/react";
 import { api } from "../api/client";
 import { useApiQuery, useRefreshApi } from "../api/queries";
@@ -63,6 +64,7 @@ const SECTIONS: { label: string; hint: string; route: string; Icon: typeof GasPu
   { label: "Prices", hint: "Effective-dated rates, append-only", route: "/admin/prices", Icon: CurrencyInrIcon },
   { label: "Margins", hint: "Dealer commission per unit, append-only", route: "/admin/margins", Icon: PercentIcon },
   { label: "Products", hint: "Oil and coolant by the pack, and their prices", route: "/admin/products", Icon: DropIcon },
+  { label: "Salesmen", hint: "Who does duties, their pay, and where each khata starts", route: "/admin/salesmen", Icon: UsersThreeIcon },
   { label: "Expense categories", hint: "What an expense is filed under, and which need a receipt", route: "/admin/categories", Icon: TagIcon },
   { label: "Credit customers", hint: "Who may take udhaar, and their limit", route: "/admin/customers", Icon: AddressBookIcon },
   { label: "Shift templates", hint: "The hours this outlet usually trades", route: "/admin/shift-templates", Icon: ClockIcon },
@@ -457,6 +459,7 @@ export function CategoriesScreen() {
                     caption={category.code}
                     status={
                       <>
+                        {category.is_salary ? <Pill>salary</Pill> : null}
                         {category.requires_receipt ? <Pill kind="review">receipt required</Pill> : null}
                         <ActivePill active={category.is_active} />
                       </>
@@ -484,15 +487,17 @@ function CategoryForm({ existing, onDone }: { existing: Category | null; onDone:
     code: "",
     display_name: existing?.display_name ?? "",
     requires_receipt: existing?.requires_receipt ?? false,
+    is_salary: existing?.is_salary ?? false,
     is_active: existing?.is_active ?? true,
   });
 
   function submit() {
     if (existing) {
-      const { display_name, requires_receipt, is_active } = form.changes();
+      const { display_name, requires_receipt, is_salary, is_active } = form.changes();
       const body: Schemas["ExpenseCategoryUpdate"] = {};
       if (display_name !== undefined) body.display_name = display_name;
       if (requires_receipt !== undefined) body.requires_receipt = requires_receipt;
+      if (is_salary !== undefined) body.is_salary = is_salary;
       if (is_active !== undefined) body.is_active = is_active;
       if (!Object.keys(body).length) return onDone();
       return void save(form, () => api.patch(`/expense-categories/${existing.id}`, body), onDone);
@@ -501,6 +506,7 @@ function CategoryForm({ existing, onDone }: { existing: Category | null; onDone:
       code: form.values.code,
       display_name: form.values.display_name,
       requires_receipt: form.values.requires_receipt,
+      is_salary: form.values.is_salary,
     };
     void save(form, () => api.post("/expense-categories", body), onDone, "Category created.");
   }
@@ -526,6 +532,7 @@ function CategoryForm({ existing, onDone }: { existing: Category | null; onDone:
         // and not touching it at all.
         hint="Applies to new expenses only. Existing ones keep the rule that was in force when they were filed."
       />
+      <CheckboxField form={form} name="is_salary" label="This is salary" hint="The form then asks which salesman was paid, and takes it off what they are owed." />
       {existing ? <CheckboxField form={form} name="is_active" label="Active" hint="An inactive category refuses new expenses; historical ones still read and report." /> : null}
       <SaveButton busy={busy} creating={!existing} onClick={submit} />
     </Fields>

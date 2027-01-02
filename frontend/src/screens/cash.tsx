@@ -14,7 +14,7 @@
  */
 
 import { useRef, useState } from "react";
-import { BellIcon, ChartBarIcon, DropIcon, FlagIcon } from "@phosphor-icons/react";
+import { BellIcon, ChartBarIcon, FlagIcon } from "@phosphor-icons/react";
 import { useApiQuery } from "../api/queries";
 import type { Schemas } from "../api/types";
 import { ScreenTitle } from "../app/chrome";
@@ -179,11 +179,6 @@ export function CashScreen() {
           ) : (
             <Empty>Nobody owes a shortfall.</Empty>
           )}
-        </section>
-
-        <section>
-          <SectionLabel sticky>Shop</SectionLabel>
-          <LinkTile Icon={DropIcon} label="Lube stock" hint="What is on the shelf, purchases, and counts" onClick={() => navigate("/stock")} />
         </section>
 
         {/* Deliberately last: this tab is for doing the reconciliation; these look back at it. */}
