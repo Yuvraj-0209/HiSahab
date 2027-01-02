@@ -30,7 +30,15 @@ from app.models.fuel import FuelMargin, FuelPrice, FuelType
 from app.models.idempotency import IdempotencyKey
 from app.models.nozzle import Nozzle
 from app.models.outlet import Outlet
+from app.models.product import (
+    Product,
+    ProductCount,
+    ProductPrice,
+    ProductPurchase,
+    ProductPurchaseLine,
+)
 from app.models.reading import NozzleReading
+from app.models.salesman import Salesman, SalesmanDuty, SalesmanOpeningBalance, SalesmanPayRate
 from app.models.shift import OutletShiftTemplate, Shift
 from app.models.shortfall import SalesmanShortfall, SalesmanShortfallSettlement
 from app.models.user import OutletMembership, UserProfile
@@ -61,6 +69,15 @@ __all__ = [
     "Outlet",
     "OutletMembership",
     "OutletShiftTemplate",
+    "Product",
+    "ProductCount",
+    "ProductPrice",
+    "ProductPurchase",
+    "ProductPurchaseLine",
+    "Salesman",
+    "SalesmanDuty",
+    "SalesmanOpeningBalance",
+    "SalesmanPayRate",
     "SalesmanShortfall",
     "SalesmanShortfallSettlement",
     "Shift",

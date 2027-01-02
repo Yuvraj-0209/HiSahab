@@ -57,7 +57,7 @@ import { Arrive } from "../ui/Arrive";
 import { Amount } from "../ui/Amount";
 import { Bridge, CategoryBars, categoryColour, Donut, SalesBars, Swatch } from "../ui/chart";
 import { TextField, useForm } from "../ui/form";
-import { Button, Card, Empty, ErrorCard, HeroFigure, Notice, Pill, RowLink, SectionLabel, Skeleton, TruncationNotice } from "../ui/primitives";
+import { Button, Card, Empty, ErrorCard, HeroFigure, ListRow, Notice, Pill, RowLink, SectionLabel, Skeleton, TruncationNotice } from "../ui/primitives";
 import { Sheet } from "../ui/Sheet";
 import { notify } from "../ui/toast";
 import { SOURCE_PILL } from "./days";
@@ -134,6 +134,7 @@ function SummaryBody({ report }: { report: Report }) {
       </Card>
       <FuelCard report={report} />
       <ExpensesCard report={report} />
+      <ShopCard report={report} />
       <CreditCard report={report} />
       <Provenance report={report} />
     </Arrive>
@@ -170,7 +171,7 @@ function Headline({ report }: { report: Report }) {
             <Amount value={report.total_sales} />
           </HeroFigure>
           <p className="mt-2 text-footnote text-ink-muted">
-            Fuel and non-fuel, across {report.trading_days} trading day
+            Fuel, oil and other sales, across {report.trading_days} trading day
             {report.trading_days === 1 ? "" : "s"}.
           </p>
         </div>
@@ -178,7 +179,7 @@ function Headline({ report }: { report: Report }) {
           <Stat label="Fuel sales">
             <Amount value={report.fuel_sales_total} absent="not known" />
           </Stat>
-          <Stat label="Non-fuel sales" note="Oil, coolant and the like">
+          <Stat label="Oil and other sales" note="Anything no meter counts">
             <Amount value={report.non_fuel_sales_total} />
           </Stat>
           <Stat label="Gross margin">
@@ -536,6 +537,43 @@ function ExpenseLedger({ from, to, code, share }: { from: string; to: string; co
 }
 
 /* --- udhaar ----------------------------------------------------------------------------------- */
+
+/** What shop products sold for and what they cost (§6.12). Nothing to show until one has sold. */
+function ShopCard({ report }: { report: Report }) {
+  const shop = report.shop;
+  if (!shop.products.length) return null;
+  return (
+    <Card>
+      <SectionLabel>Oil and shop products</SectionLabel>
+      <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+        <Stat label="Sold for">
+          <Amount value={shop.sales} />
+        </Stat>
+        <Stat label="Cost you">
+          <Amount value={shop.cost} absent="not known" />
+        </Stat>
+        <Stat label="Margin">
+          <Amount value={shop.margin} absent="not known" />
+        </Stat>
+      </div>
+      <div className="mt-3">
+        {shop.products.map((product) => (
+          <ListRow
+            key={product.product_id}
+            label={product.label}
+            detail={`${product.quantity} sold · margin ${format(product.margin, { absent: "not known" })}`}
+            value={<Amount value={product.sales} />}
+          />
+        ))}
+      </div>
+      <p className="mt-3 text-footnote text-ink-muted">
+        {shop.products_missing_cost.length
+          ? `The margin is not known because these sold with no cost behind them: ${shop.products_missing_cost.join(", ")}. Enter the purchase or the first count, and it appears.`
+          : "The oldest packs are counted as sold first. Packs found missing are not in this figure."}
+      </p>
+    </Card>
+  );
+}
 
 function CreditCard({ report }: { report: Report }) {
   const navigate = useGo();

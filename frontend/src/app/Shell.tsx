@@ -123,7 +123,7 @@ function TabBar({
 
   return (
     <nav aria-label="Sections" className="tabbar fixed inset-x-0 bottom-0 z-30 pb-[env(safe-area-inset-bottom)]">
-      {/* Six equal columns across the whole window, as the Phase 12 bar had them: on a monitor the
+      {/* Equal columns across the whole window, as the Phase 12 bar had them: on a monitor the
        * tabs spread out instead of huddling in a 36rem strip in the middle (Phase 25 D2). */}
       <div className="tabbar-grid relative mx-auto grid max-w-[100rem]" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
         <span

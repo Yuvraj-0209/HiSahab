@@ -51,6 +51,7 @@ from app.models.expense_category import ExpenseCategory
 from app.models.shift import Shift
 from app.services import attachments as attachment_service
 from app.services import audit, expenses as expense_service
+from app.services import salesmen as salesman_service
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,8 @@ class ExpenseResponse(BaseModel):
     amount: Decimal
     description: str
     paid_to: str | None
+    # Phase 34. Whose khata this salary is on, or None.
+    salesman_id: UUID | None
     # §6.11. `receipt_required` is the snapshot taken at insert -- what the rule said that
     # day, not what `expense_categories.requires_receipt` says now (§6.11's whole point).
     attachment_id: UUID | None
@@ -132,6 +135,8 @@ class ExpenseCreate(BaseModel):
     amount: MoneyValue
     description: DescriptionValue
     paid_to: str | None = Field(default=None, max_length=200)
+    # Phase 34: only on a salary category. His own name is then stored as `paid_to`.
+    salesman_id: UUID | None = None
     # §6.11, §7.2 step 6. Optional even when the rule will end up requiring one -- omitting
     # it when required is refused with 422 EXPENSE_REQUIRES_RECEIPT, not accepted and then
     # silently non-compliant.
@@ -148,6 +153,9 @@ class ExpenseUpdate(BaseModel):
     amount: MoneyValue | None = None
     description: DescriptionValue | None = None
     paid_to: str | None = Field(default=None, max_length=200)
+    # Here an explicit null means something, unlike the others: "not a salesman after all", and
+    # `paid_to` must then say who.
+    salesman_id: UUID | None = None
     # May only be set while currently NULL (§5.3, D3) -- swapping an already-set
     # attachment is refused with 409 ATTACHMENT_ALREADY_SET; correct via §6.9's reversal
     # instead. An explicit null is ignored like every other field here, never "clear this".
@@ -162,6 +170,15 @@ class ExpenseReversal(BaseModel):
     # impossible: the reversal lands and the follow-up POST is refused by `writable=True`.
     replacement_amount: MoneyValue | None = None
     replacement_paid_to: str | None = Field(default=None, max_length=200)
+    # Left out, the replacement stays with the same salesman. An explicit null moves it off his
+    # khata, and `replacement_paid_to` must then say who was paid.
+    replacement_salesman_id: UUID | None = None
+
+
+class ExpenseSalesman(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    salesman_id: UUID
 
 
 class ExpenseReview(BaseModel):
@@ -245,6 +262,7 @@ def _to_response(
         amount=expense.amount,
         description=expense.description,
         paid_to=expense.paid_to,
+        salesman_id=expense.salesman_id,
         attachment_id=expense.attachment_id,
         receipt_required=expense.receipt_required,
         reverses_id=expense.reverses_id,
@@ -269,6 +287,7 @@ def _audit_snapshot(expense: Expense) -> dict[str, object]:
         "amount": expense.amount,
         "description": expense.description,
         "paid_to": expense.paid_to,
+        "salesman_id": expense.salesman_id,
         "attachment_id": (
             str(expense.attachment_id) if expense.attachment_id is not None else None
         ),
@@ -387,6 +406,13 @@ def create_expense(
         category = expense_service.resolve_category(
             db, category_id=payload.category_id, outlet_id=shift.outlet_id
         )
+        salesman_id, paid_to = salesman_service.payee(
+            db,
+            outlet_id=shift.outlet_id,
+            category=category,
+            salesman_id=payload.salesman_id,
+            paid_to=payload.paid_to,
+        )
 
         # §7.2 step 6 / §5.3's one-attachment-one-live-row rule. Linked BEFORE the expense
         # row is even constructed, so a refusal here (unknown id, already claimed) leaves
@@ -427,7 +453,8 @@ def create_expense(
             mode=payload.mode.value,
             amount=payload.amount,
             description=payload.description,
-            paid_to=payload.paid_to,
+            paid_to=paid_to,
+            salesman_id=salesman_id,
             attachment_id=attachment.id if attachment is not None else None,
             receipt_required=receipt_required,
             created_by=actor.user.id,
@@ -536,6 +563,27 @@ def update_expense(
     # null here means the same "ignore it" the loop already gives every other field.
     new_attachment_id = changes.pop("attachment_id", None)
 
+    # Phase 34. Who was paid is decided in one place, so it is popped out of the loop too.
+    category = db.get(ExpenseCategory, expense.category_id)
+    if category.is_salary and "salesman_id" in changes:
+        expense.salesman_id, expense.paid_to = salesman_service.payee(
+            db,
+            outlet_id=shift.outlet_id,
+            category=category,
+            salesman_id=changes["salesman_id"],
+            paid_to=changes.get("paid_to"),
+        )
+        changes.pop("paid_to", None)
+    elif expense.salesman_id is not None:
+        # His name came from the salesmen list. Typing over it would leave the two disagreeing.
+        changes.pop("paid_to", None)
+    if changes.pop("salesman_id", None) is not None and not category.is_salary:
+        raise AppError(
+            status_code=422,
+            code="SALESMAN_NEEDS_A_SALARY",
+            detail="Only a salary can go on a salesman's khata.",
+        )
+
     for field, value in changes.items():
         # An explicit null is ignored rather than treated as "clear this", matching
         # collections.py and readings.py.
@@ -577,7 +625,6 @@ def update_expense(
         # is touching. A PATCH is an active edit happening right now, and re-deriving the
         # rule from the current inputs (the live category, the new amount) is what makes
         # this PATCH's own check meaningful rather than checking against a stale flag.
-        category = db.get(ExpenseCategory, expense.category_id)
         new_receipt_required = expense_service.evaluate_receipt_required(
             category_requires_receipt=category.requires_receipt,
             amount=expense.amount,
@@ -676,6 +723,19 @@ def reverse_expense(
     try:
         original = _load_expense(db, shift.id, expense_id)
         before = _audit_snapshot(original)
+        # Phase 34. Only when the caller said something about it: left out, the man carries over.
+        new_payee = (
+            salesman_service.payee(
+                db,
+                outlet_id=shift.outlet_id,
+                category=db.get(ExpenseCategory, original.category_id),
+                salesman_id=payload.replacement_salesman_id,
+                paid_to=payload.replacement_paid_to,
+            )
+            if payload.replacement_amount is not None
+            and "replacement_salesman_id" in payload.model_fields_set
+            else None
+        )
 
         reversal, replacement = expense_service.reverse(
             db,
@@ -684,6 +744,7 @@ def reverse_expense(
             actor_id=actor.user.id,
             replacement_amount=payload.replacement_amount,
             replacement_paid_to=payload.replacement_paid_to,
+            replacement_payee=new_payee,
             receipt_threshold=settings.EXPENSE_RECEIPT_THRESHOLD,
         )
 
@@ -749,6 +810,72 @@ def reverse_expense(
         body=jsonable_encoder(result),
     )
     return result
+
+
+@router.patch("/expenses/{expense_id}/salesman", response_model=ExpenseResponse)
+def name_salary(
+    expense_id: UUID,
+    payload: ExpenseSalesman,
+    actor: Actor = Depends(require_role(Role.admin)),
+    db: Session = Depends(get_db),
+) -> ExpenseResponse:
+    """Put a salary recorded without a salesman onto one man's khata. Admin, once (§6.13).
+
+    **Allowed on a locked shift**, which §5.2 otherwise forbids. The rule protects the figures a
+    lock makes final, and this changes none: not the amount, the mode, the day, or `paid_to`, which
+    stays as it was typed. It says what the row *was*, as classifying a bank line does (§5.3a).
+    Once only -- a salary on the wrong man's khata is money misfiled, and §6.9 corrects that.
+    """
+    found = db.execute(
+        select(Expense, ExpenseCategory)
+        .join(Shift, Shift.id == Expense.shift_id)
+        .join(ExpenseCategory, ExpenseCategory.id == Expense.category_id)
+        .where(Expense.id == expense_id, Shift.outlet_id == actor.outlet_id)
+    ).one_or_none()
+    if found is None:
+        raise AppError(
+            status_code=404, code="EXPENSE_NOT_FOUND", detail="No expense with that id."
+        )
+    expense, category = found
+    if expense.reverses_id is not None or (
+        expense_service.reversal_of(db, expense_id=expense.id) is not None
+    ):
+        # Naming one half of a cancelled pair would put money on a khata that nobody was paid.
+        raise AppError(
+            status_code=409,
+            code="EXPENSE_ALREADY_REVERSED",
+            detail="This salary was cancelled, so it belongs on nobody's khata.",
+        )
+    if expense.salesman_id is not None:
+        raise AppError(
+            status_code=409,
+            code="SALARY_ALREADY_NAMED",
+            detail=(
+                "This salary is already on a salesman's khata. To move it, correct the expense "
+                "with a reason."
+            ),
+        )
+    before = _audit_snapshot(expense)
+    expense.salesman_id, _ = salesman_service.payee(
+        db,
+        outlet_id=actor.outlet_id,
+        category=category,
+        salesman_id=payload.salesman_id,
+        paid_to=None,
+    )
+    audit.record(
+        db,
+        outlet_id=actor.outlet_id,
+        table_name="expenses",
+        record_id=expense.id,
+        action=AuditAction.update,
+        changed_by=actor.user.id,
+        old_values=before,
+        new_values=_audit_snapshot(expense),
+    )
+    db.commit()
+    db.refresh(expense)
+    return _to_response(expense, category_code=category.code)
 
 
 @router.patch(

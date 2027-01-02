@@ -49,11 +49,12 @@ from app.api.deps import (
 from app.core.audit import AuditAction
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
-from app.core.roles import Role
+from app.core.roles import Role, satisfies
 from app.core.shifts import ShiftStatus, can_transition
 from app.db.session import get_db
 from app.models.shift import OutletShiftTemplate, Shift
 from app.models.user import OutletMembership
+from app.services import salesmen as salesman_service
 from app.services import (
     audit,
     cash as cash_service,
@@ -110,6 +111,9 @@ class ShiftCreate(BaseModel):
     # explicitly wins and is logged, for the day the station opened late.
     started_at: datetime | None = None
     ended_at: datetime | None = None
+    # Phase 34, manager floor. Who was on duty that date. Left out means "not marked", which is a
+    # different thing from everybody being off, so an empty list is refused (§6.13).
+    on_duty: list[UUID] | None = Field(default=None, min_length=1, max_length=50)
 
     @field_validator("started_at", "ended_at")
     @classmethod
@@ -259,6 +263,12 @@ def open_shift(
             code="NOT_YOUR_SHIFT",
             detail="An attendant may only open a shift in their own name.",
         )
+    if payload.on_duty is not None and not satisfies(actor.role, Role.manager):
+        raise AppError(
+            status_code=403,
+            code="ON_DUTY_REQUIRES_MANAGER",
+            detail="A manager marks who was on duty. Open the shift without it.",
+        )
 
     # §6.1: a business_date in the future is always a typo -- trading has not happened yet.
     # Evaluated in the outlet's local timezone, never UTC: at 02:00 IST the UTC date is
@@ -349,6 +359,30 @@ def open_shift(
     )
     db.add(shift)
     db.flush()  # no relationship() anywhere, so the id has to be materialised explicitly
+
+    duties = (
+        salesman_service.mark_day(
+            db,
+            outlet_id=actor.outlet_id,
+            on=shift.business_date,
+            present=set(payload.on_duty),
+            actor_id=actor.user.id,
+            opening=True,
+        )
+        if payload.on_duty is not None
+        else []
+    )
+    for change in duties:
+        audit.record(
+            db,
+            outlet_id=actor.outlet_id,
+            table_name="salesman_duties",
+            record_id=change.row.id,
+            action=AuditAction.insert if change.was is None else AuditAction.update,
+            changed_by=actor.user.id,
+            old_values=None if change.was is None else salesman_service.duty_snapshot(change, change.was),
+            new_values=salesman_service.duty_snapshot(change, change.row.is_present),
+        )
 
     audit.record(
         db,
@@ -944,6 +978,9 @@ def void_shift(
     removed = VoidedShiftResponse(
         id=shift.id, business_date=shift.business_date, sequence=shift.sequence
     )
+    # Duties hang off the date, not the shift, so `tables_holding` cannot see them and nothing else
+    # would remove them: a day that never traded would go on earning its crew a duty (§6.13).
+    on_duty = salesman_service.drop_duties_with_last_shift(db, shift=shift)
     audit.record(
         db,
         outlet_id=shift.outlet_id,
@@ -960,6 +997,7 @@ def void_shift(
             "sequence": shift.sequence,
             "started_at": shift.started_at,
             "attendant_id": shift.attendant_id,
+            "on_duty": on_duty,
         },
         new_values={"status": "voided", "reason": payload.reason},
     )

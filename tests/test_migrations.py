@@ -20,7 +20,7 @@ def test_schema_is_at_head(engine: Engine) -> None:
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
 
-    assert version == "0016"
+    assert version == "0018"
 
 
 def test_pgcrypto_extension_is_installed(engine: Engine) -> None:
@@ -697,6 +697,8 @@ def test_zero_zero_zero_three_still_owns_reject_modification(engine: Engine) -> 
         "trg_fuel_prices_append_only",
         "trg_fuel_margins_append_only",
         "trg_audit_logs_append_only",
+        "trg_product_prices_append_only",
+        "trg_salesman_pay_rates_append_only",
     }
 
 
@@ -1892,7 +1894,10 @@ def test_every_cash_engine_money_column_is_numeric_not_float(engine: Engine) -> 
             )
         ).all()
 
-    assert wrong == []
+    # Phase 33: a count of whole sealed packs, not money.
+    assert [(row[0], row[1], row[2]) for row in wrong] == [
+        ("non_fuel_sales", "quantity", "integer")
+    ]
 
 
 @pytest.mark.parametrize(

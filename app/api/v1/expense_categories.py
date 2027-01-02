@@ -61,6 +61,8 @@ class ExpenseCategoryResponse(BaseModel):
     # expense, but a client that knows this can tell the user a receipt will be needed
     # *before* they fill in the form rather than after a 422.
     requires_receipt: bool
+    # Phase 34: the form asks which salesman was paid (§6.13).
+    is_salary: bool
     is_active: bool
 
 
@@ -73,6 +75,7 @@ class ExpenseCategoryCreate(BaseModel):
     code: str = Field(min_length=1, max_length=50)
     display_name: str = Field(min_length=1, max_length=200)
     requires_receipt: bool = False
+    is_salary: bool = False
 
 
 class ExpenseCategoryUpdate(BaseModel):
@@ -96,6 +99,7 @@ class ExpenseCategoryUpdate(BaseModel):
 
     display_name: str | None = Field(default=None, min_length=1, max_length=200)
     requires_receipt: bool | None = None
+    is_salary: bool | None = None
     is_active: bool | None = None
 
 
@@ -137,6 +141,7 @@ def _audit_snapshot(row: ExpenseCategory) -> dict[str, object]:
         "code": row.code,
         "display_name": row.display_name,
         "requires_receipt": row.requires_receipt,
+        "is_salary": row.is_salary,
         "is_active": row.is_active,
     }
 
@@ -147,6 +152,7 @@ def _to_response(row: ExpenseCategory) -> ExpenseCategoryResponse:
         code=row.code,
         display_name=row.display_name,
         requires_receipt=row.requires_receipt,
+        is_salary=row.is_salary,
         is_active=row.is_active,
     )
 
@@ -218,6 +224,7 @@ def create_expense_category(
         code=code,
         display_name=payload.display_name.strip(),
         requires_receipt=payload.requires_receipt,
+        is_salary=payload.is_salary,
         created_by=actor.user.id,
     )
     db.add(row)

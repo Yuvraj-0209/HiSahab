@@ -7,8 +7,8 @@
 
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { BUSINESS_DATE, creditSales, CUSTOMER_2, CUSTOMER_ID, customers, dailyReport, moreCustomers, PREVIOUS_DATE, RECONCILED_DATE, SALESMAN_ID, SHIFT_ID, shiftPage, summaryPage, worksheet } from "./fixtures";
-import { adminResponses, cashResponses, creditResponses, Failure, reviewResponses, signedIn, summaryResponses, todayResponses } from "./mock";
+import { BUSINESS_DATE, creditSales, CUSTOMER_2, CUSTOMER_ID, customers, dailyReport, moreCustomers, oilCounts, PREVIOUS_DATE, purchases, RECONCILED_DATE, SALESMAN_ID, SHIFT_ID, shiftPage, summaryPage, worksheet } from "./fixtures";
+import { adminResponses, cashResponses, creditResponses, Failure, reviewResponses, signedIn, stockResponses, statusResponses, summaryResponses, todayResponses } from "./mock";
 
 async function watch(page: Page) {
   const problems: string[] = [];
@@ -528,7 +528,7 @@ test("readings: an opening is confirmed by a deliberate act, and testing is an a
 for (const [name, path] of [
   ["collections", "collections"],
   ["expenses", "expenses"],
-  ["non-fuel sales", "non-fuel-sales"],
+  ["oil and other sales", "non-fuel-sales"],
   ["credit sales", "credit-sales"],
   ["credit repayments", "credit-repayments"],
   ["bank deposits", "bank-deposits"],
@@ -550,11 +550,11 @@ for (const [name, path] of [
 test.describe("large titles on a page too short to scroll (Phase 25 D4)", () => {
   test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
 
-  test("the six tabs spread across the window instead of huddling in the middle (Phase 25 D2)", async ({ page }) => {
+  test("the seven tabs spread across the window instead of huddling in the middle (Phase 25 D2)", async ({ page }) => {
     await signedIn(page, { role: "admin", responses: todayResponses("open") });
     await page.goto("/#/entry");
     const tabs = page.getByRole("navigation", { name: "Sections" }).getByRole("button");
-    await expect(tabs).toHaveCount(6);
+    await expect(tabs).toHaveCount(7);
     const first = await tabs.first().boundingBox();
     const last = await tabs.last().boundingBox();
     const span = last!.x + last!.width - first!.x;
@@ -690,6 +690,141 @@ test("credit sales: nothing can be saved without a receipt", async ({ page }) =>
   await expect(sheet.getByLabel(/override reason/)).toHaveCount(0);
 });
 
+/* --- shop stock (Phase 33) ------------------------------------------------------------------ */
+
+for (const [name, path] of [
+  ["lube stock", "/stock"],
+  ["count the shelf", "/stock/count"],
+  ["purchases", "/stock/purchases"],
+  ["one product's counts", "/stock/products/p-oil"],
+] as const) {
+  test(`renders: ${name}`, async ({ page }) => {
+    const problems = await watch(page);
+    await signedIn(page, { role: "manager", responses: stockResponses() });
+    await page.goto(`/#${path}`);
+    await expect(page.getByText("Engine oil 1 L").first()).toBeVisible();
+    await expectAccessible(page);
+    expect(problems).toEqual([]);
+  });
+}
+
+test("oil: a day's packs are typed in one go, and the total is the server's (§6.12)", async ({ page }) => {
+  const problems = await watch(page);
+  const writes = await signedIn(page, {
+    role: "attendant",
+    responses: { ...todayResponses("open"), [`POST /shifts/${SHIFT_ID}/product-sales`]: { items: [], total: "1190.00" } },
+  });
+  await page.goto(`/#/shifts/${SHIFT_ID}/non-fuel-sales`);
+  await page.getByRole("button", { name: "Add" }).click();
+  const sheet = page.getByRole("dialog", { name: "What sold" });
+  await expect(sheet.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+
+  await sheet.getByLabel("Engine oil 1 L, packs").fill("3");
+  await sheet.getByRole("button", { name: "One more Coolant 1 L" }).click();
+  await sheet.getByRole("button", { name: "Different price for Engine oil 1 L" }).click();
+  // Half an answer is refused here, on its own row, before anything is sent.
+  await sheet.getByLabel("Price each").fill("380");
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sheet.getByText("Say why the price was different: at least 3 characters.")).toBeVisible();
+  await expectAccessible(page);
+  await sheet.getByLabel("Why").fill("Old stock");
+  await sheet.getByRole("button", { name: "Save ₹1,190.00" }).click();
+  await expect(sheet).toHaveCount(0);
+
+  const saved = writes.filter((write) => write.path.endsWith("/product-sales"));
+  expect(saved.map((write) => write.body)).toEqual([
+    { lines: [{ product_id: "p-oil", quantity: 3, unit_price: "380", price_reason: "Old stock" }, { product_id: "p-coolant", quantity: 1 }] },
+  ]);
+  expect(saved[0]?.headers["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(problems).toEqual([]);
+});
+
+test("oil on udhaar is one slip, entered once (§6.12)", async ({ page }) => {
+  const problems = await watch(page);
+  const writes = await signedIn(page, {
+    role: "attendant",
+    responses: {
+      ...todayResponses("open"),
+      "POST /uploads/receipt": { attachment_id: "receipt-1" },
+      [`POST /shifts/${SHIFT_ID}/product-sales/preview`]: { product_total: "400.00", total: "5400.00" },
+      [`POST /shifts/${SHIFT_ID}/credit-sales`]: { ...creditSales.items[0], amount: "5400.00" },
+    },
+  });
+  await page.goto(`/#/shifts/${SHIFT_ID}/non-fuel-sales`);
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("button", { name: "Sold on udhaar" }).click();
+
+  const sheet = page.getByRole("dialog", { name: "Record udhaar" });
+  await sheet.getByRole("combobox", { name: "Customer" }).fill("bhullar");
+  await sheet.getByRole("option", { name: /Bhullar Transport/ }).click();
+  await sheet.getByRole("button", { name: "One more Engine oil 1 L" }).click();
+  await sheet.getByLabel("Fuel and anything else").fill("5000.00");
+  await expect(sheet.getByText("₹5,400.00")).toBeVisible();
+  await attachReceipt(sheet);
+  await expectAccessible(page);
+  await sheet.getByRole("button", { name: "Save and add next" }).click();
+
+  await expect(sheet.getByText("Saved Bhullar Transport, ₹5,400.00.")).toBeVisible();
+  // The oil stays open for the run, and empty: the last slip's bottle is not this one's.
+  await expect(sheet.getByLabel("Engine oil 1 L, packs")).toHaveValue("");
+  expect(writes.filter((write) => write.path.endsWith("/credit-sales")).map((write) => write.body)).toEqual([
+    { credit_customer_id: CUSTOMER_ID, attachment_id: "receipt-1", amount: "5000.00", product_lines: [{ product_id: "p-oil", quantity: 1 }] },
+  ]);
+  expect(problems).toEqual([]);
+});
+
+test("a shelf count is typed without being told what to expect (§6.12)", async ({ page }) => {
+  const problems = await watch(page);
+  const counted = { ...oilCounts.items[1]!, id: "ct-9" };
+  const writes = await signedIn(page, { role: "manager", responses: { ...stockResponses(), "POST /product-counts": { items: [counted] } } });
+  await page.goto("/#/stock/count");
+  await page.getByLabel("Engine oil 1 L, packs counted").fill("17");
+  // Its first count is its starting stock, so it asks what one cost before it will save.
+  await page.getByLabel("Gear oil 1 L, packs counted").fill("4");
+  await page.getByRole("button", { name: "Save 2 counts" }).click();
+  await expect(page.getByText("This is the first count, so say what one pack cost.")).toBeVisible();
+  await page.getByLabel("What one pack cost you").fill("310");
+  await expect(page.getByText(/should be|expected 1|missing/i)).toHaveCount(0);
+  await expectAccessible(page);
+
+  await page.getByRole("button", { name: "Save 2 counts" }).click();
+  await expect(page.getByText("Should be 18, counted 17 · cost ₹300.00")).toBeVisible();
+  await expect(page.getByText("1 missing")).toBeVisible();
+  await expect(page.getByText("Not explained")).toBeVisible();
+  expect(writes[0]?.body).toMatchObject({
+    lines: [
+      { product_id: "p-oil", counted_quantity: 17 },
+      { product_id: "p-gear", counted_quantity: 4, starting_unit_cost: "310" },
+    ],
+  });
+  expect(problems).toEqual([]);
+});
+
+test("a purchase says where the money came from, and is checked against its bill (§6.12)", async ({ page }) => {
+  const problems = await watch(page);
+  const writes = await signedIn(page, { role: "manager", responses: { ...stockResponses(), "POST /product-purchases": purchases.items[0] } });
+  await page.goto("/#/stock/purchases");
+  await page.getByRole("button", { name: "Record a purchase" }).click();
+  const sheet = page.getByRole("dialog", { name: "Record a purchase" });
+  await expect(sheet.getByRole("button", { name: "Record purchase" })).toBeDisabled();
+  await sheet.getByLabel("Paid from").selectOption("locker");
+  await sheet.getByLabel("Supplier").fill("Servo Depot");
+  await sheet.getByLabel("Product").selectOption("p-oil");
+  await sheet.getByLabel("Packs").fill("12");
+  await sheet.getByLabel("Line total with GST").fill("3600.10");
+  await expect(sheet.getByText("₹3,600.10")).toBeVisible();
+  await attachReceipt(sheet);
+  await expectAccessible(page);
+  await sheet.getByRole("button", { name: "Record purchase" }).click();
+  await expect(sheet).toHaveCount(0);
+  const saved = writes.filter((write) => write.path === "/product-purchases");
+  expect(saved.map((write) => write.body)).toEqual([
+    { supplier: "Servo Depot", attachment_id: "receipt-1", shift_id: SHIFT_ID, lines: [{ product_id: "p-oil", quantity: 12, line_cost: "3600.10" }] },
+  ]);
+  expect(saved[0]?.headers["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(problems).toEqual([]);
+});
+
 /** Attach a small photograph, as a phone's file picker would. */
 async function attachReceipt(sheet: Locator) {
   await sheet.locator("input[type=file]").evaluate(async (input: HTMLInputElement) => {
@@ -820,6 +955,171 @@ test("cash position: the gap carries its word, and booking never names the sales
   await expect(sheet).toHaveCount(0);
   expect(writes[0]?.body).toEqual({ amount: "500.00", reason: "Counted twice, still ₹500 short" });
   expect(problems).toEqual([]);
+});
+
+/* --- attendance and salaries (Phase 34) ------------------------------------------------------ */
+
+for (const [name, path, role, seen] of [
+  ["status", "/status", "manager", "Owed to everyone now"],
+  ["one salesman", "/status/salesmen/sm-ramesh", "manager", "Month by month"],
+  ["salesmen admin", "/admin/salesmen", "admin", "Khata starts"],
+] as const) {
+  test(`renders: ${name}`, async ({ page }, info) => {
+    const problems = await watch(page);
+    await signedIn(page, { role, responses: { ...adminResponses(), ...statusResponses() } });
+    await page.goto(`/#${path}`);
+    await expect(page.getByText(seen).first()).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: info.outputPath(`${name.replace(/ /g, "-")}.png`), fullPage: true });
+    await expectAccessible(page);
+    expect(problems).toEqual([]);
+  });
+}
+
+test("seven tabs fit the narrowest iPhone: no label cut, every target big enough (Phase 34)", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await signedIn(page, { role: "admin", responses: statusResponses() });
+  await page.goto("/#/status");
+  const tabs = page.getByRole("navigation", { name: "Sections" }).getByRole("button");
+  await expect(tabs).toHaveCount(7);
+  for (const tab of await tabs.all()) {
+    const box = (await tab.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(await tab.evaluate((node) => [node, ...node.querySelectorAll("*")].every((el) => el.scrollWidth <= Math.ceil(el.getBoundingClientRect().width) + 1))).toBe(true);
+  }
+  // The dates scroll inside the grid; the page itself never does.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test("attendance: a day nobody marked opens with nothing ticked, and saves who was there (§6.13)", async ({ page }) => {
+  const writes = await signedIn(page, { role: "manager", responses: { ...statusResponses(), "PATCH /attendance/2026-12-06": {} } });
+  await page.goto("/#/status");
+  await page.getByRole("button", { name: "6 Dec 2026, mark attendance" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("checkbox")).toHaveCount(4);
+  for (const box of await sheet.getByRole("checkbox").all()) await expect(box).not.toBeChecked();
+  await sheet.getByRole("button", { name: "Save attendance" }).click();
+  await expect(sheet.getByText("Tick at least one name.")).toBeVisible();
+  await sheet.getByLabel("Vikram").check();
+  await sheet.getByLabel("Mohan").check();
+  await sheet.getByRole("button", { name: "Save attendance" }).click();
+  await expect(sheet).toBeHidden();
+  expect(writes.map(({ path, body }) => ({ path, body }))).toEqual([{ path: "/attendance/2026-12-06", body: { present: ["sm-vikram", "sm-mohan"] } }]);
+});
+
+test("attendance: changing a marked day needs a reason (§6.13)", async ({ page }) => {
+  const writes = await signedIn(page, { role: "manager", responses: { ...statusResponses(), "PATCH /attendance/2026-12-24": {} } });
+  await page.goto("/#/status");
+  await page.getByRole("button", { name: "24 Dec 2026, correct attendance" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByLabel("Vikram")).toBeChecked();
+  await sheet.getByLabel("Ramesh").check();
+  await sheet.getByRole("button", { name: "Save attendance" }).click();
+  expect(writes).toEqual([]);
+  await sheet.getByLabel("Why is it changing?").fill("Register shows three");
+  await sheet.getByRole("button", { name: "Save attendance" }).click();
+  await expect(sheet).toBeHidden();
+  expect(writes[0]!.body).toEqual({ present: ["sm-vikram", "sm-mohan", "sm-ramesh"], reason: "Register shows three" });
+});
+
+test("khata: what is missing is said beside the figures, and unknown is never zero (§14)", async ({ page }) => {
+  await signedIn(page, { role: "manager", responses: statusResponses() });
+  await page.goto("/#/status");
+  await expect(page.getByText(/Counted up to 24 Dec 2026\. 7 days not entered yet, 1 day not marked\./)).toBeVisible();
+  const mohan = page.getByRole("button", { name: /Mohan.*not known/ });
+  await expect(mohan).toBeVisible();
+  await expect(mohan).not.toContainText("₹");
+  await expect(page.getByRole("button", { name: /Suresh.*₹2,000\.00.*taken extra/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Choose the salesman/ })).toHaveCount(0); // a manager reads, an admin changes
+});
+
+test("opening a day: names arrive unticked, 'Same as' ticks them, and the crew is sent (§6.13)", async ({ page }) => {
+  const responses = {
+    ...statusResponses(),
+    "GET /shifts/current": new Failure(404, "NO_OPEN_SHIFT"),
+    "GET /shifts": { items: [], next_cursor: null },
+    "GET /shifts/latest-date": { business_date: "2026-12-23" },
+    "GET /users": [],
+    "POST /shifts": new Failure(409, "SHIFT_ALREADY_OPEN", "A shift is already open."),
+  };
+  const writes = await signedIn(page, { role: "manager", responses });
+  await page.goto("/#/today");
+  await page.getByRole("button", { name: "Open a shift" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByLabel("Vikram")).not.toBeChecked();
+  await sheet.getByRole("button", { name: "Open shift", exact: true }).click();
+  await expect(sheet.getByText(/Tick who was on duty/)).toBeVisible();
+  expect(writes).toEqual([]);
+  await sheet.getByRole("button", { name: "Same as 22 Dec" }).click();
+  await expect(sheet.getByLabel("Vikram")).toBeChecked();
+  await expect(sheet.getByLabel("Ramesh")).not.toBeChecked();
+  await sheet.getByRole("button", { name: "Open shift", exact: true }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]!.body).toMatchObject({ business_date: "2026-12-24", on_duty: ["sm-vikram", "sm-mohan"] });
+});
+
+test("opening a day: attendance can be left for later", async ({ page }) => {
+  const writes = await signedIn(page, {
+    role: "manager",
+    responses: {
+      ...statusResponses(),
+      "GET /shifts/current": new Failure(404, "NO_OPEN_SHIFT"),
+      "GET /shifts": { items: [], next_cursor: null },
+      "GET /shifts/latest-date": { business_date: "2026-12-23" },
+      "POST /shifts": new Failure(409, "SHIFT_ALREADY_OPEN"),
+    },
+  });
+  await page.goto("/#/today");
+  await page.getByRole("button", { name: "Open a shift" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Open it and mark attendance later" }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]!.body).not.toHaveProperty("on_duty");
+});
+
+test("salary: one entry, from the khata, names who was paid (§6.13)", async ({ page }) => {
+  const writes = await signedIn(page, { role: "manager", responses: { ...statusResponses(), [`POST /shifts/${SHIFT_ID}/expenses`]: {} } });
+  await page.goto("/#/status/salesmen/sm-ramesh");
+  await page.getByRole("button", { name: "Record salary" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByLabel("Category")).toHaveValue("cat-4");
+  await expect(sheet.getByLabel("Who was paid?")).toHaveValue("sm-ramesh");
+  await expect(sheet.getByLabel("Name")).toHaveCount(0);
+  await sheet.getByLabel("How was it paid?").selectOption("cash");
+  await sheet.getByLabel("Amount").fill("4000");
+  await sheet.getByLabel("What was it for?").fill("December salary");
+  await sheet.getByRole("button", { name: "Record expense" }).click();
+  await expect(sheet).toBeHidden();
+  expect(writes[0]!.headers["idempotency-key"]).toBeTruthy();
+  expect(writes[0]!.body).toEqual({ category_id: "cat-4", mode: "cash", amount: "4000", description: "December salary", salesman_id: "sm-ramesh" });
+});
+
+test("salary: someone else needs a name, and an attendant is never shown the list (§6.13, §8)", async ({ page }) => {
+  await signedIn(page, { role: "manager", responses: statusResponses() });
+  await page.goto(`/#/shifts/${SHIFT_ID}/expenses`);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByLabel("Who was paid?")).toHaveCount(0);
+  await sheet.getByLabel("Category").selectOption("cat-4");
+  await sheet.getByLabel("Who was paid?").selectOption("someone-else");
+  await expect(sheet.getByLabel("Name")).toBeVisible();
+});
+
+test("salary: an attendant types a name instead (§8)", async ({ page }) => {
+  await signedIn(page, { role: "attendant", responses: statusResponses() });
+  await page.goto(`/#/shifts/${SHIFT_ID}/expenses`);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Category").selectOption("cat-4");
+  await expect(sheet.getByLabel("Who was paid?")).toHaveCount(0);
+  await expect(sheet.getByLabel("Name")).toBeVisible();
+});
+
+test("an attendant has no Status tab (§8)", async ({ page }) => {
+  await signedIn(page, { role: "attendant", responses: statusResponses() });
+  await page.goto("/#/today");
+  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Today" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Status" })).toHaveCount(0);
 });
 
 /* --- the Cash tab ----------------------------------------------------------------------- */
@@ -1243,7 +1543,7 @@ test("summary: every share is the server's string, assigned and never computed (
 test("summary: the money-arrived card is gone, and quantity sits in the headline (Phase 26)", async ({ page }) => {
   await signedIn(page, { role: "manager", responses: summaryResponses() });
   await page.goto("/#/summary");
-  await expect(page.getByText("Non-fuel sales")).toBeVisible();
+  await expect(page.getByText("Oil and other sales", { exact: true })).toBeVisible();
   await expect(page.getByText("Litres sold")).toBeVisible();
   await expect(page.getByText("Kilograms sold")).toBeVisible();
   await expect(page.getByText("How the money arrived")).toHaveCount(0);
@@ -1313,6 +1613,7 @@ for (const [name, path] of [
   ["prices", "/#/admin/prices"],
   ["margins", "/#/admin/margins"],
   ["categories", "/#/admin/categories"],
+  ["products", "/#/admin/products"],
   ["customers", "/#/admin/customers"],
   ["shift templates", "/#/admin/shift-templates"],
   ["bank accounts", "/#/admin/bank-accounts"],

@@ -39,7 +39,7 @@ const LINES: readonly EntryLine[] = [
   { label: "Nozzle readings", hint: "Confirm each opening against the meter, then the closing", path: "readings", role: "attendant", Icon: GaugeIcon },
   { label: "Collections", hint: "Cash, card, UPI and wallet. Cash is a declaration", path: "collections", role: "attendant", Icon: WalletIcon },
   { label: "Expenses", hint: "What was paid out, and by what method", path: "expenses", role: "attendant", Icon: ReceiptIcon },
-  { label: "Non-fuel sales", hint: "Lubricants, coolant, anything no meter counts", path: "non-fuel-sales", role: "attendant", Icon: DropIcon },
+  { label: "Oil and other sales", hint: "Oil and coolant by the bottle, and anything else no meter counts", path: "non-fuel-sales", role: "attendant", Icon: DropIcon },
   { label: "Credit sales", hint: "Udhaar issued. A receipt is mandatory", path: "credit-sales", role: "attendant", Icon: NotebookIcon },
   { label: "Credit repayments", hint: "A customer settling an old bill", path: "credit-repayments", role: "attendant", Icon: HandCoinsIcon },
   { label: "Bank deposits", hint: "Cash taken out of the locker to the bank", path: "bank-deposits", role: "manager", Icon: BankIcon },

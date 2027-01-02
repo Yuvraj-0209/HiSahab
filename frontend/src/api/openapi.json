@@ -2,14 +2,15 @@
   "components": {
     "schemas": {
       "AlertKind": {
-        "description": "\u00a713.23's six kinds, each derived from a signal that is already stored.\n\nNothing here is persisted. An alerts table would be a second copy of facts that already\nexist -- `daily_cash_summaries.variance`, three `requires_review` flags and\n`shifts.status` -- free to drift from them, and \u00a714 already forbids a denormalised copy of\na figure for exactly that reason.",
+        "description": "\u00a713.23's seven kinds, each derived from a signal that is already stored.\n\nNothing here is persisted. An alerts table would be a second copy of facts that already\nexist -- `daily_cash_summaries.variance`, three `requires_review` flags and\n`shifts.status` -- free to drift from them, and \u00a714 already forbids a denormalised copy of\na figure for exactly that reason.",
         "enum": [
           "variance_exceeds_threshold",
           "day_not_reconciled",
           "summary_requires_review",
           "unreviewed_flagged_expenses",
           "reading_requires_review",
-          "open_shift_on_a_past_date"
+          "open_shift_on_a_past_date",
+          "stock_missing"
         ],
         "title": "AlertKind",
         "type": "string"
@@ -110,6 +111,149 @@
           "items"
         ],
         "title": "AlertsResponse",
+        "type": "object"
+      },
+      "AttendanceDay": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "present": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Present",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DayState"
+          }
+        },
+        "required": [
+          "business_date",
+          "state",
+          "present"
+        ],
+        "title": "AttendanceDay",
+        "type": "object"
+      },
+      "AttendanceMan": {
+        "properties": {
+          "duties": {
+            "title": "Duties",
+            "type": "integer"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "full_name",
+          "is_active",
+          "duties"
+        ],
+        "title": "AttendanceMan",
+        "type": "object"
+      },
+      "AttendanceMark": {
+        "additionalProperties": false,
+        "description": "Everybody present that day, not a change to it. Anyone left out was off.",
+        "properties": {
+          "present": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Present",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "present"
+        ],
+        "title": "AttendanceMark",
+        "type": "object"
+      },
+      "AttendanceMonth": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/AttendanceDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "days_not_entered": {
+            "title": "Days Not Entered",
+            "type": "integer"
+          },
+          "entered_up_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entered Up To"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "salesmen": {
+            "items": {
+              "$ref": "#/components/schemas/AttendanceMan"
+            },
+            "title": "Salesmen",
+            "type": "array"
+          },
+          "unmarked_days": {
+            "description": "Days in this month that were entered but nobody marked.",
+            "title": "Unmarked Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "entered_up_to",
+          "days_not_entered",
+          "unmarked_days",
+          "days",
+          "salesmen"
+        ],
+        "title": "AttendanceMonth",
         "type": "object"
       },
       "AuditAction": {
@@ -669,20 +813,38 @@
       },
       "Body_upload_receipt_api_v1_uploads_receipt_post": {
         "properties": {
+          "business_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Date"
+          },
           "file": {
             "contentMediaType": "application/octet-stream",
             "title": "File",
             "type": "string"
           },
           "shift_id": {
-            "format": "uuid",
-            "title": "Shift Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shift Id"
           }
         },
         "required": [
-          "file",
-          "shift_id"
+          "file"
         ],
         "title": "Body_upload_receipt_api_v1_uploads_receipt_post",
         "type": "object"
@@ -1254,6 +1416,305 @@
           "failed"
         ],
         "title": "ConfirmResponse",
+        "type": "object"
+      },
+      "CountBatch": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CountResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CountBatch",
+        "type": "object"
+      },
+      "CountCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/CountLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "business_date",
+          "lines"
+        ],
+        "title": "CountCreate",
+        "type": "object"
+      },
+      "CountLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "counted_quantity": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Counted Quantity",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "starting_unit_cost": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starting Unit Cost"
+          }
+        },
+        "required": [
+          "product_id",
+          "counted_quantity"
+        ],
+        "title": "CountLineIn",
+        "type": "object"
+      },
+      "CountPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CountResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "CountPage",
+        "type": "object"
+      },
+      "CountResponse": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "counted_quantity": {
+            "title": "Counted Quantity",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_first": {
+            "title": "Is First",
+            "type": "boolean"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
+          },
+          "missing_cost": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Cost"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "pack_size": {
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_name": {
+            "title": "Product Name",
+            "type": "string"
+          },
+          "should_be": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Should Be"
+          },
+          "starting_unit_cost": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starting Unit Cost"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "product_id",
+          "product_name",
+          "pack_size",
+          "business_date",
+          "counted_quantity",
+          "starting_unit_cost",
+          "note",
+          "is_first",
+          "waiting",
+          "should_be",
+          "missing",
+          "missing_cost"
+        ],
+        "title": "CountResponse",
+        "type": "object"
+      },
+      "CountUpdate": {
+        "additionalProperties": false,
+        "description": "A mistyped count is corrected in place: it is what somebody saw, not money (\u00a75.2a). Any\nchange to a figure needs a reason. A note explains one, so it does not.",
+        "properties": {
+          "business_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Date"
+          },
+          "counted_quantity": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counted Quantity"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "starting_unit_cost": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starting Unit Cost"
+          }
+        },
+        "title": "CountUpdate",
         "type": "object"
       },
       "CreditCustomerCreate": {
@@ -1841,6 +2302,9 @@
               {
                 "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
             ],
             "title": "Amount"
@@ -1880,6 +2344,14 @@
             ],
             "title": "Limit Override Reason"
           },
+          "product_lines": {
+            "items": {
+              "$ref": "#/components/schemas/ProductLineIn"
+            },
+            "maxItems": 50,
+            "title": "Product Lines",
+            "type": "array"
+          },
           "quantity": {
             "anyOf": [
               {
@@ -1911,8 +2383,7 @@
         },
         "required": [
           "credit_customer_id",
-          "attachment_id",
-          "amount"
+          "attachment_id"
         ],
         "title": "CreditSaleCreate",
         "type": "object"
@@ -1997,6 +2468,23 @@
             ],
             "title": "Limit Override Reason"
           },
+          "other_amount": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Other Amount",
+            "type": "string"
+          },
+          "product_lines": {
+            "items": {
+              "$ref": "#/components/schemas/NonFuelSaleResponse"
+            },
+            "title": "Product Lines",
+            "type": "array"
+          },
+          "product_total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Product Total",
+            "type": "string"
+          },
           "quantity": {
             "anyOf": [
               {
@@ -2062,7 +2550,10 @@
           "reverses_id",
           "reversal_reason",
           "is_reversed",
-          "created_at"
+          "created_at",
+          "product_lines",
+          "product_total",
+          "other_amount"
         ],
         "title": "CreditSaleResponse",
         "type": "object"
@@ -2091,6 +2582,21 @@
               }
             ],
             "title": "Replacement Amount"
+          },
+          "replacement_product_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProductLineIn"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Product Lines"
           }
         },
         "required": [
@@ -2128,7 +2634,7 @@
       },
       "CreditSaleUpdate": {
         "additionalProperties": false,
-        "description": "What may change while the shift is still open.\n\n`credit_customer_id` is absent on purpose, and `extra=\"forbid\"` turns an attempt to send\nit into a 422 rather than a silent no-op. Moving money to a different customer's ledger is\nnot a correction of this row -- it is a different sale, and two balances are wrong until\nit is recorded as one. The correction path is \u00a76.9's reversal, which leaves both the\nmistake and the fix visible.\n\n`attachment_id` is absent for the same reason it is immutable on an expense (\u00a75.2):\nswapping one receipt for another either strands the old one as garbage \u00a77.4 can never\nreclaim, or unlinks it and lets the sweep delete evidence for a sale that still exists.\n\n`fuel_type_id` is absent too -- changing it would reinterpret `quantity`'s unit (\u00a74.5),\nturning litres into kilograms without touching the number.",
+        "description": "What may change while the shift is still open.\n\n`credit_customer_id` is absent on purpose, and `extra=\"forbid\"` turns an attempt to send\nit into a 422 rather than a silent no-op. Moving money to a different customer's ledger is\nnot a correction of this row -- it is a different sale, and two balances are wrong until\nit is recorded as one. The correction path is \u00a76.9's reversal, which leaves both the\nmistake and the fix visible.\n\n`attachment_id` is absent for the same reason it is immutable on an expense (\u00a75.2):\nswapping one receipt for another either strands the old one as garbage \u00a77.4 can never\nreclaim, or unlinks it and lets the sweep delete evidence for a sale that still exists.\n\n`fuel_type_id` is absent too -- changing it would reinterpret `quantity`'s unit (\u00a74.5),\nturning litres into kilograms without touching the number.\n\n`amount` is the part that is not a product, as it is on create. A product line is corrected\nthrough product_sales.py, which moves the slip's total with it (\u00a76.12).",
         "properties": {
           "amount": {
             "anyOf": [
@@ -2176,6 +2682,29 @@
           }
         },
         "title": "CreditSaleUpdate",
+        "type": "object"
+      },
+      "CrewDay": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "present": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Present",
+            "type": "array"
+          }
+        },
+        "required": [
+          "business_date",
+          "present"
+        ],
+        "title": "CrewDay",
         "type": "object"
       },
       "CurrentMarginResponse": {
@@ -2539,6 +3068,18 @@
             ],
             "title": "Cash Shortfall Settlements"
           },
+          "cash_stock_purchases": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Stock Purchases"
+          },
           "credit_sales_total": {
             "anyOf": [
               {
@@ -2733,6 +3274,7 @@
           "cash_expenses",
           "bank_deposits_total",
           "shortfalls_booked",
+          "cash_stock_purchases",
           "is_finalised",
           "requires_review",
           "review_note",
@@ -2750,6 +3292,16 @@
           "unavailable"
         ],
         "title": "DaySource",
+        "type": "string"
+      },
+      "DayState": {
+        "description": "`not_marked` and `no_shift` are different facts from \"everybody was off\" (\u00a76.13).",
+        "enum": [
+          "marked",
+          "not_marked",
+          "no_shift"
+        ],
+        "title": "DayState",
         "type": "string"
       },
       "DepositResponse": {
@@ -2829,6 +3381,11 @@
             "title": "Display Name",
             "type": "string"
           },
+          "is_salary": {
+            "default": false,
+            "title": "Is Salary",
+            "type": "boolean"
+          },
           "requires_receipt": {
             "default": false,
             "title": "Requires Receipt",
@@ -2861,6 +3418,10 @@
             "title": "Is Active",
             "type": "boolean"
           },
+          "is_salary": {
+            "title": "Is Salary",
+            "type": "boolean"
+          },
           "requires_receipt": {
             "title": "Requires Receipt",
             "type": "boolean"
@@ -2871,6 +3432,7 @@
           "code",
           "display_name",
           "requires_receipt",
+          "is_salary",
           "is_active"
         ],
         "title": "ExpenseCategoryResponse",
@@ -2903,6 +3465,17 @@
               }
             ],
             "title": "Is Active"
+          },
+          "is_salary": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Salary"
           },
           "requires_receipt": {
             "anyOf": [
@@ -2972,6 +3545,18 @@
               }
             ],
             "title": "Paid To"
+          },
+          "salesman_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salesman Id"
           }
         },
         "required": [
@@ -3302,6 +3887,18 @@
             ],
             "title": "Reviewed By"
           },
+          "salesman_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salesman Id"
+          },
           "shift_id": {
             "format": "uuid",
             "title": "Shift Id",
@@ -3317,6 +3914,7 @@
           "amount",
           "description",
           "paid_to",
+          "salesman_id",
           "attachment_id",
           "receipt_required",
           "reverses_id",
@@ -3366,6 +3964,18 @@
               }
             ],
             "title": "Replacement Paid To"
+          },
+          "replacement_salesman_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Salesman Id"
           }
         },
         "required": [
@@ -3388,6 +3998,21 @@
           "review_note"
         ],
         "title": "ExpenseReview",
+        "type": "object"
+      },
+      "ExpenseSalesman": {
+        "additionalProperties": false,
+        "properties": {
+          "salesman_id": {
+            "format": "uuid",
+            "title": "Salesman Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "salesman_id"
+        ],
+        "title": "ExpenseSalesman",
         "type": "object"
       },
       "ExpenseSummaryResponse": {
@@ -3489,6 +4114,18 @@
               }
             ],
             "title": "Paid To"
+          },
+          "salesman_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salesman Id"
           }
         },
         "title": "ExpenseUpdate",
@@ -4205,6 +4842,241 @@
         "title": "ImportResponse",
         "type": "object"
       },
+      "KhataMonthResponse": {
+        "properties": {
+          "duties": {
+            "title": "Duties",
+            "type": "integer"
+          },
+          "earned": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "owed_at_end": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owed At End"
+          },
+          "owed_before": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owed Before"
+          },
+          "paid": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Paid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "owed_before",
+          "duties",
+          "earned",
+          "paid",
+          "owed_at_end"
+        ],
+        "title": "KhataMonthResponse",
+        "type": "object"
+      },
+      "KhataPage": {
+        "properties": {
+          "days_not_entered": {
+            "title": "Days Not Entered",
+            "type": "integer"
+          },
+          "entered_up_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entered Up To"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "other_salaries": {
+            "items": {
+              "$ref": "#/components/schemas/OtherSalary"
+            },
+            "title": "Other Salaries",
+            "type": "array"
+          },
+          "owed_now_total": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owed Now Total"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/KhataRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "unmarked_days": {
+            "description": "Entered days since the khata starts that nobody marked.",
+            "title": "Unmarked Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entered_up_to",
+          "days_not_entered",
+          "unmarked_days",
+          "month",
+          "rows",
+          "owed_now_total",
+          "other_salaries"
+        ],
+        "title": "KhataPage",
+        "type": "object"
+      },
+      "KhataRow": {
+        "properties": {
+          "duties": {
+            "title": "Duties",
+            "type": "integer"
+          },
+          "earned": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Missing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owed_at_end": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owed At End"
+          },
+          "owed_before": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owed Before"
+          },
+          "owed_now": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Everything entered so far, whatever month is shown.",
+            "title": "Owed Now"
+          },
+          "paid": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid"
+          },
+          "salesman_id": {
+            "format": "uuid",
+            "title": "Salesman Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "salesman_id",
+          "full_name",
+          "is_active",
+          "duties",
+          "owed_before",
+          "earned",
+          "paid",
+          "owed_at_end",
+          "owed_now",
+          "missing"
+        ],
+        "title": "KhataRow",
+        "type": "object"
+      },
       "LatestShiftDate": {
         "description": "The `business_date` of the chain's tip, or `None` if nothing has ever been opened.",
         "properties": {
@@ -4268,6 +5140,16 @@
         ],
         "title": "MeResponse",
         "type": "object"
+      },
+      "Missing": {
+        "description": "Why a khata has no figure. A screen must say which, and never \u20b90.",
+        "enum": [
+          "no_starting_point",
+          "no_pay_rate",
+          "starts_later"
+        ],
+        "title": "Missing",
+        "type": "string"
       },
       "NonFuelSaleCreate": {
         "additionalProperties": false,
@@ -4343,6 +5225,18 @@
             "title": "Amount",
             "type": "string"
           },
+          "credit_sale_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Sale Id"
+          },
           "description": {
             "anyOf": [
               {
@@ -4362,6 +5256,74 @@
           "is_reversed": {
             "title": "Is Reversed",
             "type": "boolean"
+          },
+          "list_price": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "List Price"
+          },
+          "pack_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack Size"
+          },
+          "price_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Reason"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "product_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Name"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
           },
           "reversal_reason": {
             "anyOf": [
@@ -4390,6 +5352,18 @@
             "format": "uuid",
             "title": "Shift Id",
             "type": "string"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
           }
         },
         "required": [
@@ -4921,6 +5895,60 @@
         "title": "OpeningBalanceSource",
         "type": "string"
       },
+      "OtherSalary": {
+        "properties": {
+          "amount": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "expense_id": {
+            "format": "uuid",
+            "title": "Expense Id",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "paid_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid To"
+          },
+          "shift_id": {
+            "format": "uuid",
+            "title": "Shift Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expense_id",
+          "shift_id",
+          "business_date",
+          "amount",
+          "mode",
+          "paid_to",
+          "description"
+        ],
+        "title": "OtherSalary",
+        "type": "object"
+      },
       "OutstandingReport": {
         "properties": {
           "basis": {
@@ -4967,6 +5995,590 @@
         "title": "OutstandingRow",
         "type": "object"
       },
+      "PayRateCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "pay_amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,7}|(?=[\\d.]{1,10}0*$)\\d{0,7}\\.\\d{0,2}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Pay Amount"
+          },
+          "per_duties": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 366.0,
+            "title": "Per Duties",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pay_amount",
+          "per_duties",
+          "effective_from"
+        ],
+        "title": "PayRateCreate",
+        "type": "object"
+      },
+      "PayRateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "pay_amount": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,7}|(?=[\\d.]{1,10}0*$)\\d{0,7}\\.\\d{0,2}0*$)",
+            "title": "Pay Amount",
+            "type": "string"
+          },
+          "per_duties": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 366.0,
+            "title": "Per Duties",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pay_amount",
+          "per_duties",
+          "effective_from",
+          "id"
+        ],
+        "title": "PayRateResponse",
+        "type": "object"
+      },
+      "PaymentResponse": {
+        "properties": {
+          "amount": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "cancels_another": {
+            "title": "Cancels Another",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "expense_id": {
+            "format": "uuid",
+            "title": "Expense Id",
+            "type": "string"
+          },
+          "is_cancelled": {
+            "title": "Is Cancelled",
+            "type": "boolean"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "shift_id": {
+            "format": "uuid",
+            "title": "Shift Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expense_id",
+          "shift_id",
+          "business_date",
+          "amount",
+          "mode",
+          "description",
+          "is_cancelled",
+          "cancels_another"
+        ],
+        "title": "PaymentResponse",
+        "type": "object"
+      },
+      "ProductCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "low_stock_level": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Stock Level"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "pack_size": {
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "selling_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Selling Price"
+          }
+        },
+        "required": [
+          "name",
+          "pack_size",
+          "selling_price",
+          "effective_from"
+        ],
+        "title": "ProductCreate",
+        "type": "object"
+      },
+      "ProductLineIn": {
+        "additionalProperties": false,
+        "description": "One product on a sale. `extra=\"forbid\"` refuses an `amount` outright (\u00a73 rule 7).",
+        "properties": {
+          "price_reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Reason"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "product_id",
+          "quantity"
+        ],
+        "title": "ProductLineIn",
+        "type": "object"
+      },
+      "ProductPriceCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "selling_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Selling Price"
+          }
+        },
+        "required": [
+          "selling_price",
+          "effective_from"
+        ],
+        "title": "ProductPriceCreate",
+        "type": "object"
+      },
+      "ProductPriceResponse": {
+        "properties": {
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "selling_price": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Selling Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "selling_price",
+          "effective_from"
+        ],
+        "title": "ProductPriceResponse",
+        "type": "object"
+      },
+      "ProductResponse": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "low_stock_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Stock Level"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pack_size": {
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "pack_size",
+          "low_stock_level",
+          "is_active",
+          "price"
+        ],
+        "title": "ProductResponse",
+        "type": "object"
+      },
+      "ProductSaleBatch": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NonFuelSaleResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "ProductSaleBatch",
+        "type": "object"
+      },
+      "ProductSaleCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ProductLineIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "ProductSaleCreate",
+        "type": "object"
+      },
+      "ProductSalePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ProductLineIn"
+            },
+            "maxItems": 50,
+            "title": "Lines",
+            "type": "array"
+          },
+          "other_amount": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Amount"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "ProductSalePreview",
+        "type": "object"
+      },
+      "ProductSaleReversal": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "replacement_quantity": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Quantity"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ProductSaleReversal",
+        "type": "object"
+      },
+      "ProductSaleReversalResponse": {
+        "properties": {
+          "original": {
+            "$ref": "#/components/schemas/NonFuelSaleResponse"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NonFuelSaleResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversal": {
+            "$ref": "#/components/schemas/NonFuelSaleResponse"
+          }
+        },
+        "required": [
+          "reversal",
+          "replacement",
+          "original"
+        ],
+        "title": "ProductSaleReversalResponse",
+        "type": "object"
+      },
+      "ProductSaleTotals": {
+        "properties": {
+          "product_total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Product Total",
+            "type": "string"
+          },
+          "total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_total",
+          "total"
+        ],
+        "title": "ProductSaleTotals",
+        "type": "object"
+      },
+      "ProductSaleUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "price_reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Reason"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,9}0*$)\\d{0,6}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "title": "ProductSaleUpdate",
+        "type": "object"
+      },
+      "ProductUpdate": {
+        "additionalProperties": false,
+        "description": "No `pack_size`: it says what one unit was, and changing it would reinterpret every sale and\ncount ever recorded. A different pack is a different product (\u00a75.2a).",
+        "properties": {
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "low_stock_level": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Stock Level"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "ProductUpdate",
+        "type": "object"
+      },
       "ProposalResponse": {
         "properties": {
           "confidence": {
@@ -4994,6 +6606,368 @@
           "confidence"
         ],
         "title": "ProposalResponse",
+        "type": "object"
+      },
+      "PurchaseCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "attachment_id": {
+            "format": "uuid",
+            "title": "Attachment Id",
+            "type": "string"
+          },
+          "bill_reference": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill Reference"
+          },
+          "business_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Date"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseLineIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "shift_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shift Id"
+          },
+          "supplier": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Supplier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "supplier",
+          "attachment_id",
+          "lines"
+        ],
+        "title": "PurchaseCreate",
+        "type": "object"
+      },
+      "PurchaseLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "line_cost": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,8}|(?=[\\d.]{1,11}0*$)\\d{0,8}\\.\\d{0,2}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Line Cost"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "product_id",
+          "quantity",
+          "line_cost"
+        ],
+        "title": "PurchaseLineIn",
+        "type": "object"
+      },
+      "PurchaseLineResponse": {
+        "properties": {
+          "line_cost": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Line Cost",
+            "type": "string"
+          },
+          "pack_size": {
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_name": {
+            "title": "Product Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "product_id",
+          "product_name",
+          "pack_size",
+          "quantity",
+          "line_cost"
+        ],
+        "title": "PurchaseLineResponse",
+        "type": "object"
+      },
+      "PurchasePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "PurchasePage",
+        "type": "object"
+      },
+      "PurchasePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseLineIn"
+            },
+            "maxItems": 50,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "PurchasePreview",
+        "type": "object"
+      },
+      "PurchaseResponse": {
+        "properties": {
+          "attachment_id": {
+            "format": "uuid",
+            "title": "Attachment Id",
+            "type": "string"
+          },
+          "bill_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill Reference"
+          },
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_reversed": {
+            "title": "Is Reversed",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseLineResponse"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "paid_from_locker": {
+            "title": "Paid From Locker",
+            "type": "boolean"
+          },
+          "reversal_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Reason"
+          },
+          "reverses_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverses Id"
+          },
+          "shift_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shift Id"
+          },
+          "supplier": {
+            "title": "Supplier",
+            "type": "string"
+          },
+          "total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "business_date",
+          "shift_id",
+          "paid_from_locker",
+          "supplier",
+          "bill_reference",
+          "total",
+          "attachment_id",
+          "lines",
+          "reverses_id",
+          "reversal_reason",
+          "is_reversed"
+        ],
+        "title": "PurchaseResponse",
+        "type": "object"
+      },
+      "PurchaseReversal": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "replacement_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PurchaseLineIn"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Lines"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "PurchaseReversal",
+        "type": "object"
+      },
+      "PurchaseReversalResponse": {
+        "properties": {
+          "original": {
+            "$ref": "#/components/schemas/PurchaseResponse"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PurchaseResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversal": {
+            "$ref": "#/components/schemas/PurchaseResponse"
+          }
+        },
+        "required": [
+          "reversal",
+          "replacement",
+          "original"
+        ],
+        "title": "PurchaseReversalResponse",
+        "type": "object"
+      },
+      "PurchaseTotal": {
+        "properties": {
+          "total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "title": "PurchaseTotal",
         "type": "object"
       },
       "RangeDayResponse": {
@@ -5722,6 +7696,288 @@
         "title": "SalesLineResponse",
         "type": "object"
       },
+      "SalesmanCreate": {
+        "additionalProperties": false,
+        "description": "One form: his pay applies from the day his khata starts.",
+        "properties": {
+          "full_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "owed_at_start": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,8}|(?=[\\d.]{1,11}0*$)\\d{0,8}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owed At Start"
+          },
+          "pay_amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,7}|(?=[\\d.]{1,10}0*$)\\d{0,7}\\.\\d{0,2}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Pay Amount"
+          },
+          "per_duties": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 366.0,
+            "title": "Per Duties",
+            "type": "integer"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "full_name",
+          "pay_amount",
+          "per_duties",
+          "starts_on"
+        ],
+        "title": "SalesmanCreate",
+        "type": "object"
+      },
+      "SalesmanKhata": {
+        "properties": {
+          "days_not_entered": {
+            "title": "Days Not Entered",
+            "type": "integer"
+          },
+          "entered_up_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entered Up To"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Missing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/KhataMonthResponse"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "owed_now": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owed Now"
+          },
+          "payments": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentResponse"
+            },
+            "title": "Payments",
+            "type": "array"
+          },
+          "salesman": {
+            "$ref": "#/components/schemas/SalesmanResponse"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unmarked_days": {
+            "description": "Entered days since the khata starts that nobody marked.",
+            "title": "Unmarked Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entered_up_to",
+          "days_not_entered",
+          "unmarked_days",
+          "salesman",
+          "owed_now",
+          "missing",
+          "months",
+          "payments",
+          "truncated"
+        ],
+        "title": "SalesmanKhata",
+        "type": "object"
+      },
+      "SalesmanResponse": {
+        "properties": {
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "owed_at_start": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owed At Start"
+          },
+          "pay_amount": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay Amount"
+          },
+          "per_duties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Duties"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
+          }
+        },
+        "required": [
+          "id",
+          "full_name",
+          "phone",
+          "is_active",
+          "pay_amount",
+          "per_duties",
+          "starts_on",
+          "owed_at_start"
+        ],
+        "title": "SalesmanResponse",
+        "type": "object"
+      },
+      "SalesmanUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "full_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "title": "SalesmanUpdate",
+        "type": "object"
+      },
       "SettlementCreate": {
         "additionalProperties": false,
         "properties": {
@@ -5842,6 +8098,40 @@
         "title": "SettlementReversalResponse",
         "type": "object"
       },
+      "SheetRow": {
+        "properties": {
+          "already_counted": {
+            "title": "Already Counted",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs_cost": {
+            "title": "Needs Cost",
+            "type": "boolean"
+          },
+          "pack_size": {
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "name",
+          "pack_size",
+          "needs_cost",
+          "already_counted"
+        ],
+        "title": "SheetRow",
+        "type": "object"
+      },
       "ShiftBrief": {
         "description": "Just enough of a shift to name it on a report and link to it.",
         "properties": {
@@ -5941,6 +8231,23 @@
               }
             ],
             "title": "Ended At"
+          },
+          "on_duty": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Duty"
           },
           "started_at": {
             "anyOf": [
@@ -6350,6 +8657,119 @@
         "title": "ShiftVoid",
         "type": "object"
       },
+      "ShopLineResponse": {
+        "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "margin": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "sales": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Sales",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "label",
+          "quantity",
+          "sales",
+          "cost",
+          "margin"
+        ],
+        "title": "ShopLineResponse",
+        "type": "object"
+      },
+      "ShopResponse": {
+        "description": "What shop stock sold for and what those packs had cost, oldest first (\u00a76.12).\n\n`margin` is null when any product that sold has a sale with no known cost, with the products\nnamed: a part added up as if it were the whole is \u00a713.21's plausible-but-wrong total.",
+        "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "margin": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ShopLineResponse"
+            },
+            "title": "Products",
+            "type": "array"
+          },
+          "products_missing_cost": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Products Missing Cost",
+            "type": "array"
+          },
+          "sales": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Sales",
+            "type": "string"
+          }
+        },
+        "required": [
+          "products",
+          "sales",
+          "cost",
+          "margin",
+          "products_missing_cost"
+        ],
+        "title": "ShopResponse",
+        "type": "object"
+      },
       "ShortfallCreate": {
         "additionalProperties": false,
         "properties": {
@@ -6569,6 +8989,78 @@
         "title": "SignedUrlResponse",
         "type": "object"
       },
+      "StartingBalanceCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,8}|(?=[\\d.]{1,11}0*$)\\d{0,8}\\.\\d{0,2}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "as_of_date": {
+            "format": "date",
+            "title": "As Of Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "as_of_date",
+          "amount"
+        ],
+        "title": "StartingBalanceCreate",
+        "type": "object"
+      },
+      "StartingBalanceReversal": {
+        "additionalProperties": false,
+        "description": "The date may be corrected too: no entry is refused for being before it, only left uncounted.",
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "replacement_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,8}|(?=[\\d.]{1,11}0*$)\\d{0,8}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Amount"
+          },
+          "replacement_as_of_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement As Of Date"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "StartingBalanceReversal",
+        "type": "object"
+      },
       "StatementLineResponse": {
         "description": "One line of a customer's account inside the statement's window (\u00a76.6).\n\n`amount` is the row as recorded -- a reversal is negative. `period` is `in_range` or\n`since`. An `opening` line inside the window is display only: its amount is already in\n`owed_before` (\u00a76.6).\n\n`bank_status` is set only on an original `bank_transfer` repayment, and is one of\n`verified`, `ambiguous`, `not_on_statement` or `no_statement` (\u00a713.42). `None` everywhere\nelse, because no single statement line could verify cash, card or UPI.",
         "properties": {
@@ -6647,6 +9139,13 @@
             "title": "Period",
             "type": "string"
           },
+          "products": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Products",
+            "type": "array"
+          },
           "quantity": {
             "anyOf": [
               {
@@ -6721,7 +9220,8 @@
           "vehicle_number",
           "mode",
           "bank_reference",
-          "bank_status"
+          "bank_status",
+          "products"
         ],
         "title": "StatementLineResponse",
         "type": "object"
@@ -6917,6 +9417,88 @@
           "owes_today"
         ],
         "title": "StatementTotalsResponse",
+        "type": "object"
+      },
+      "StockRow": {
+        "properties": {
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "is_low": {
+            "title": "Is Low",
+            "type": "boolean"
+          },
+          "last_count": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CountResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "low_stock_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Stock Level"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "on_shelf": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Shelf"
+          },
+          "pack_size": {
+            "title": "Pack Size",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "product_id",
+          "name",
+          "pack_size",
+          "is_active",
+          "on_shelf",
+          "value",
+          "low_stock_level",
+          "is_low",
+          "last_count"
+        ],
+        "title": "StockRow",
         "type": "object"
       },
       "SummaryCreate": {
@@ -7987,6 +10569,13 @@
             "title": "Kind",
             "type": "string"
           },
+          "products": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Products",
+            "type": "array"
+          },
           "shift_id": {
             "anyOf": [
               {
@@ -8009,6 +10598,7 @@
           "balance_delta",
           "balance_after",
           "is_reversal",
+          "products",
           "created_at"
         ],
         "title": "LedgerEntry",
@@ -8102,6 +10692,11 @@
           "cash_shortfall_settlements": {
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Cash Shortfall Settlements",
+            "type": "string"
+          },
+          "cash_stock_purchases": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Cash Stock Purchases",
             "type": "string"
           },
           "credit_sales_total": {
@@ -8220,6 +10815,7 @@
           "cash_expenses",
           "bank_deposits_total",
           "shortfalls_booked",
+          "cash_stock_purchases",
           "is_finalised",
           "requires_review",
           "review_note",
@@ -8388,6 +10984,9 @@
             "title": "Quantity By Unit",
             "type": "object"
           },
+          "shop": {
+            "$ref": "#/components/schemas/ShopResponse"
+          },
           "shortfalls_booked": {
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Shortfalls Booked",
@@ -8455,6 +11054,7 @@
           "bank_deposits_total",
           "shortfalls_booked",
           "credit",
+          "shop",
           "trend"
         ],
         "title": "SummaryResponse",
@@ -8658,6 +11258,176 @@
         "summary": "Get Attachment Url",
         "tags": [
           "attachments"
+        ]
+      }
+    },
+    "/api/v1/attendance": {
+      "get": {
+        "description": "One month as a date \u00d7 salesman grid. Defaults to the last month anything was entered for.",
+        "operationId": "read_month_api_v1_attendance_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^20\\d{2}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttendanceMonth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Month",
+        "tags": [
+          "salesmen"
+        ]
+      }
+    },
+    "/api/v1/attendance/recent": {
+      "get": {
+        "description": "The last two marked days before a date, newest first. Crews alternate, so the second is the\none usually wanted -- and it is offered as a button, never filled in (\u00a76.13).",
+        "operationId": "recent_crews_api_v1_attendance_recent_get",
+        "parameters": [
+          {
+            "description": "The day about to be opened.",
+            "in": "query",
+            "name": "before",
+            "required": true,
+            "schema": {
+              "description": "The day about to be opened.",
+              "format": "date",
+              "title": "Before",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CrewDay"
+                  },
+                  "title": "Response Recent Crews Api V1 Attendance Recent Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Recent Crews",
+        "tags": [
+          "salesmen"
+        ]
+      }
+    },
+    "/api/v1/attendance/{business_date}": {
+      "patch": {
+        "description": "Say who was on duty on a day already entered, or correct it with a reason.\n\nWorks on a locked day too. \u00a75.2 protects what a locked shift's *figures* rest on, and a duty is\nin none of them.",
+        "operationId": "mark_attendance_api_v1_attendance__business_date__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_date",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Business Date",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttendanceMark"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttendanceDay"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Attendance",
+        "tags": [
+          "salesmen"
         ]
       }
     },
@@ -10844,6 +13614,65 @@
         ]
       }
     },
+    "/api/v1/expenses/{expense_id}/salesman": {
+      "patch": {
+        "description": "Put a salary recorded without a salesman onto one man's khata. Admin, once (\u00a76.13).\n\n**Allowed on a locked shift**, which \u00a75.2 otherwise forbids. The rule protects the figures a\nlock makes final, and this changes none: not the amount, the mode, the day, or `paid_to`, which\nstays as it was typed. It says what the row *was*, as classifying a bank line does (\u00a75.3a).\nOnce only -- a salary on the wrong man's khata is money misfiled, and \u00a76.9 corrects that.",
+        "operationId": "name_salary_api_v1_expenses__expense_id__salesman_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "expense_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expense Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseSalesman"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Name Salary",
+        "tags": [
+          "expenses"
+        ]
+      }
+    },
     "/api/v1/fuel-margins": {
       "get": {
         "description": "Margin history, newest first, cursor-paginated (\u00a79 -- never `OFFSET`).",
@@ -11589,6 +14418,804 @@
         ]
       }
     },
+    "/api/v1/product-counts": {
+      "get": {
+        "description": "Every count and what it showed, newest first.",
+        "operationId": "list_counts_api_v1_product_counts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "product_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Counts",
+        "tags": [
+          "shop stock"
+        ]
+      },
+      "post": {
+        "description": "Save a shelf count and answer with what it shows. All of the lines, or none.\n\nNo Idempotency-Key, like a nozzle reading and for the same reason (\u00a76.10): a product is counted\nonce per date, so a retry is refused rather than saved twice.",
+        "operationId": "create_counts_api_v1_product_counts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountBatch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Counts",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-counts/sheet": {
+      "get": {
+        "description": "What to count, and nothing about what to expect.",
+        "operationId": "read_count_sheet_api_v1_product_counts_sheet_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_date",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Business Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SheetRow"
+                  },
+                  "title": "Response Read Count Sheet Api V1 Product Counts Sheet Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Count Sheet",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-counts/{count_id}": {
+      "patch": {
+        "description": "Correct a mistyped count, or explain one.",
+        "operationId": "update_count_api_v1_product_counts__count_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "count_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Count Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Count",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-purchases": {
+      "get": {
+        "description": "Bills, last entered first. Cancelled ones stay, with the row that cancelled them (\u00a76.9).",
+        "operationId": "list_purchases_api_v1_product_purchases_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "business_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Business Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchasePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Purchases",
+        "tags": [
+          "shop stock"
+        ]
+      },
+      "post": {
+        "description": "Record a bill. **Never an expense**: the money became stock, and its cost is counted when the\nbottle sells (\u00a76.4, \u00a714).",
+        "operationId": "create_purchase_api_v1_product_purchases_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Purchase",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-purchases/preview": {
+      "post": {
+        "description": "What the lines come to, to hold against the bill. Writes nothing (\u00a714).",
+        "operationId": "preview_purchase_api_v1_product_purchases_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchasePreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseTotal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Purchase",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-purchases/{purchase_id}/reversals": {
+      "post": {
+        "description": "Cancel a bill, or cancel it and enter it again correctly. Admin once its shift is locked.",
+        "operationId": "reverse_purchase_api_v1_product_purchases__purchase_id__reversals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "purchase_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Purchase Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseReversal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReversalResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reverse Purchase",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/product-stock": {
+      "get": {
+        "description": "What should be on the shelf now, going by what has been entered. A retired product stays\nuntil its shelf is empty.",
+        "operationId": "read_stock_api_v1_product_stock_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StockRow"
+                  },
+                  "title": "Response Read Stock Api V1 Product Stock Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Stock",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/products": {
+      "get": {
+        "description": "Products with their price on a day: the ones sold lately first, then by name.",
+        "operationId": "list_products_api_v1_products_get",
+        "parameters": [
+          {
+            "description": "The business date to price for.",
+            "in": "query",
+            "name": "on",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The business date to price for.",
+              "title": "On"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_inactive",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Inactive",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProductResponse"
+                  },
+                  "title": "Response List Products Api V1 Products Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Products",
+        "tags": [
+          "shop stock"
+        ]
+      },
+      "post": {
+        "operationId": "create_product_api_v1_products_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Product",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/products/{product_id}": {
+      "patch": {
+        "description": "Rename, set the low-stock level, retire or bring back. Never deleted (\u00a73 rule 6).",
+        "operationId": "update_product_api_v1_products__product_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Product",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/products/{product_id}/prices": {
+      "get": {
+        "description": "Newest first, corrections included: for one date, the first listed is the one that counts.",
+        "operationId": "list_product_prices_api_v1_products__product_id__prices_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProductPriceResponse"
+                  },
+                  "title": "Response List Product Prices Api V1 Products  Product Id  Prices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Product Prices",
+        "tags": [
+          "shop stock"
+        ]
+      },
+      "post": {
+        "description": "Append a price. Sales already recorded keep the price they were recorded at.",
+        "operationId": "create_product_price_api_v1_products__product_id__prices_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductPriceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductPriceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Product Price",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
     "/api/v1/reports/daily/{business_date}": {
       "get": {
         "description": "One business date, end to end.\n\n**Returns 200 for a date that never traded**, rather than 404. A quiet Sunday is a real\nanswer to \"how did this day go\", and a 404 would make a reader wonder whether the date was\nwrong. `source = no_trading` says it plainly.\n\nA future date is refused (\u00a76.1) -- there is nothing to report on a day that has not\nhappened, and asking is a data-entry error rather than an empty result.",
@@ -12042,6 +15669,489 @@
         "summary": "Read Ledger",
         "tags": [
           "shortfalls"
+        ]
+      }
+    },
+    "/api/v1/salesmen": {
+      "get": {
+        "description": "Everyone, switched off or not: a past day may name a man who has since left.",
+        "operationId": "list_salesmen_api_v1_salesmen_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SalesmanResponse"
+                  },
+                  "title": "Response List Salesmen Api V1 Salesmen Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Salesmen",
+        "tags": [
+          "salesmen"
+        ]
+      },
+      "post": {
+        "operationId": "create_salesman_api_v1_salesmen_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalesmanCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesmanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Salesman",
+        "tags": [
+          "salesmen"
+        ]
+      }
+    },
+    "/api/v1/salesmen/khata": {
+      "get": {
+        "description": "What everybody is owed, with one month's duties, earnings and payments beside it.",
+        "operationId": "read_khata_api_v1_salesmen_khata_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^20\\d{2}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KhataPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Khata",
+        "tags": [
+          "salesmen"
+        ]
+      }
+    },
+    "/api/v1/salesmen/{salesman_id}": {
+      "patch": {
+        "description": "Correct a name or phone, switch off or back on. Never deleted (\u00a73 rule 6).",
+        "operationId": "update_salesman_api_v1_salesmen__salesman_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "salesman_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Salesman Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalesmanUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesmanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Salesman",
+        "tags": [
+          "salesmen"
+        ]
+      }
+    },
+    "/api/v1/salesmen/{salesman_id}/khata": {
+      "get": {
+        "description": "One man's whole khata, month by month, newest first, and every payment behind it.",
+        "operationId": "read_one_khata_api_v1_salesmen__salesman_id__khata_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "salesman_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Salesman Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesmanKhata"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read One Khata",
+        "tags": [
+          "salesmen"
+        ]
+      }
+    },
+    "/api/v1/salesmen/{salesman_id}/opening-balance": {
+      "post": {
+        "description": "Say what he was owed on the day his khata starts. Zero and minus are both answers.",
+        "operationId": "set_starting_balance_api_v1_salesmen__salesman_id__opening_balance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "salesman_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Salesman Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartingBalanceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesmanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Starting Balance",
+        "tags": [
+          "salesmen"
+        ]
+      }
+    },
+    "/api/v1/salesmen/{salesman_id}/opening-balance/reversals": {
+      "post": {
+        "description": "Cancel the live starting balance, and usually put the right one in its place (\u00a76.9).",
+        "operationId": "correct_starting_balance_api_v1_salesmen__salesman_id__opening_balance_reversals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "salesman_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Salesman Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartingBalanceReversal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesmanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Correct Starting Balance",
+        "tags": [
+          "salesmen"
+        ]
+      }
+    },
+    "/api/v1/salesmen/{salesman_id}/pay-rates": {
+      "get": {
+        "description": "Newest first. For one date, the first listed is the one that counts.",
+        "operationId": "list_pay_rates_api_v1_salesmen__salesman_id__pay_rates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "salesman_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Salesman Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PayRateResponse"
+                  },
+                  "title": "Response List Pay Rates Api V1 Salesmen  Salesman Id  Pay Rates Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Pay Rates",
+        "tags": [
+          "salesmen"
+        ]
+      },
+      "post": {
+        "description": "Append a rate. Duties before its date keep the rate they had.",
+        "operationId": "create_pay_rate_api_v1_salesmen__salesman_id__pay_rates_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "salesman_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Salesman Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayRateCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayRateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Pay Rate",
+        "tags": [
+          "salesmen"
         ]
       }
     },
@@ -14313,6 +18423,294 @@
         "summary": "Reverse Non Fuel Sale",
         "tags": [
           "non-fuel sales"
+        ]
+      }
+    },
+    "/api/v1/shifts/{shift_id}/product-sales": {
+      "post": {
+        "description": "Record what sold: all of the lines, or none of them.\n\nMore than the shelf holds is accepted. Days are typed after the fact, so the usual cause is a\npurchase nobody has entered yet, and refusing teaches people to type a smaller number.",
+        "operationId": "create_product_sales_api_v1_shifts__shift_id__product_sales_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shift Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductSaleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductSaleBatch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Product Sales",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/shifts/{shift_id}/product-sales/preview": {
+      "post": {
+        "description": "What these lines come to. Writes nothing: \u00a714 keeps the sum out of the browser.",
+        "operationId": "preview_product_sales_api_v1_shifts__shift_id__product_sales_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shift Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductSalePreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductSaleTotals"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Product Sales",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/shifts/{shift_id}/product-sales/{sale_id}": {
+      "patch": {
+        "description": "Correct a line while the shift is open. On an udhaar slip, the slip's total moves with it.",
+        "operationId": "update_product_sale_api_v1_shifts__shift_id__product_sales__sale_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sale_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Sale Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shift Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductSaleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NonFuelSaleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Product Sale",
+        "tags": [
+          "shop stock"
+        ]
+      }
+    },
+    "/api/v1/shifts/{shift_id}/product-sales/{sale_id}/reversals": {
+      "post": {
+        "description": "\u00a76.9 for one line, with an optional corrected count. Manager; admin once locked.",
+        "operationId": "reverse_product_sale_api_v1_shifts__shift_id__product_sales__sale_id__reversals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sale_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Sale Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shift Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductSaleReversal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductSaleReversalResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reverse Product Sale",
+        "tags": [
+          "shop stock"
         ]
       }
     },

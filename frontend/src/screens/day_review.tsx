@@ -24,7 +24,8 @@ import { CaretDownIcon, CheckCircleIcon } from "@phosphor-icons/react";
 import { useApiQuery } from "../api/queries";
 import type { Schemas } from "../api/types";
 import { useGo } from "../app/navigation";
-import { gapLabel, isNegative, isZero, quantity, reading } from "../lib/money";
+import { format, gapLabel, isNegative, isZero, quantity, reading } from "../lib/money";
+import { pricedDifferently, productLabel, saleName, salePricing } from "../lib/products";
 import { businessDate } from "../lib/time";
 import { Amount } from "../ui/Amount";
 import { Button, Card, ErrorCard, HeroFigure, ListRow, Notice, Pill, SectionLabel, Skeleton, TruncationNotice } from "../ui/primitives";
@@ -127,7 +128,7 @@ export function ShiftReview({ shift, date, numbered }: { shift: ShiftBrief; date
         </HeroFigure>
         <div className="mt-3">
           <ListRow label="Fuel sold" value={<Amount value={p.metered_fuel_sales} />} />
-          {isZero(p.non_fuel_sales) ? null : <ListRow label="Non-fuel sales" value={<Amount value={p.non_fuel_sales} />} />}
+          {isZero(p.non_fuel_sales) ? null : <ListRow label="Oil and other sales" value={<Amount value={p.non_fuel_sales} />} />}
           <ListRow label="Card" value={<Amount value={p.card_total} />} />
           <ListRow label="UPI" value={<Amount value={p.upi_total} />} />
           {isZero(p.wallet_total) ? null : <ListRow label="Wallet" value={<Amount value={p.wallet_total} />} />}
@@ -160,13 +161,18 @@ export function ShiftReview({ shift, date, numbered }: { shift: ShiftBrief; date
           <BookingForm shiftId={shift.id} position={p} onDone={() => setBooking(false)} />
         </Sheet>
       </Card>
-      <Entries base={base} />
+      <Entries base={base} shiftId={shift.id} date={date} />
     </>
   );
 }
 
-function Entries({ base }: { base: string }) {
+function Entries({ base, shiftId, date }: { base: string; shiftId: string; date: string }) {
   const navigate = useGo();
+  const shop = useApiQuery<Schemas["NonFuelSalePage"]>(`${base}/non-fuel-sales`);
+  const bills = useApiQuery<Schemas["PurchasePage"]>("/product-purchases", { business_date: date, limit: 100 });
+  // Only the bills this shift's cash paid for: the others never touched the locker (§6.12).
+  const paidHere = (page: Schemas["PurchasePage"]) => page.items.filter((bill) => bill.shift_id === shiftId);
+  const offPrice = (shop.data?.items ?? []).filter((row) => isLive(row) && pricedDifferently(row)).length;
   const expenses = useApiQuery<Schemas["ExpensePage"]>(`${base}/expenses`);
   const sales = useApiQuery<Schemas["CreditSalePage"]>(`${base}/credit-sales`);
   const repayments = useApiQuery<Schemas["CreditRepaymentPage"]>(`${base}/credit-repayments`);
@@ -178,6 +184,42 @@ function Entries({ base }: { base: string }) {
 
   return (
     <Card className="py-1 sm:py-1">
+      <Section
+        title="Oil and other sales"
+        query={shop}
+        count={(page) => page.items.filter(isLive).length}
+        total={(page) => page.total}
+        truncated={(page) => (page.truncated ? page.items.length : 0)}
+        flag={offPrice ? <Pill kind="review">{offPrice} at another price</Pill> : null}
+      >
+        {(page) =>
+          page.items.map((row) => (
+            <EntryRow
+              key={row.id}
+              title={saleName(row)}
+              detail={[salePricing(row), row.credit_sale_id ? "on udhaar" : null, pricedDifferently(row) ? `normal price ${format(row.list_price)}: ${row.price_reason ?? ""}` : null]}
+              amount={row.amount}
+              badge={<ReversalBadge row={row} />}
+            />
+          ))
+        }
+      </Section>
+      {bills.isError || (bills.data && paidHere(bills.data).length) ? (
+        <Section title="Lube stock bought from the locker" query={bills} count={(page) => paidHere(page).filter(isLive).length}>
+          {(page) =>
+            paidHere(page).map((bill) => (
+              <EntryRow
+                key={bill.id}
+                title={bill.supplier}
+                detail={bill.lines.map((line) => `${productLabel({ name: line.product_name, pack_size: line.pack_size })} × ${line.quantity}`)}
+                amount={bill.total}
+                attachmentId={bill.attachment_id}
+                badge={<ReversalBadge row={bill} />}
+              />
+            ))
+          }
+        </Section>
+      ) : null}
       <Section title="Expenses" query={expenses} count={(page) => page.items.filter(isLive).length} total={(page) => page.total} truncated={(page) => (page.truncated ? page.items.length : 0)}>
         {(page) =>
           page.items.map((row) => (
@@ -191,7 +233,7 @@ function Entries({ base }: { base: string }) {
             <EntryRow
               key={row.id}
               title={customer(row.credit_customer_id)}
-              detail={[row.vehicle_number, row.limit_override_reason ? `over the limit: ${row.limit_override_reason}` : null]}
+              detail={[row.vehicle_number, ...row.product_lines.map((line) => `${saleName(line)} × ${line.quantity}`), row.limit_override_reason ? `over the limit: ${row.limit_override_reason}` : null]}
               amount={row.amount}
               attachmentId={row.attachment_id}
               badge={<ReversalBadge row={row} />}

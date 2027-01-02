@@ -287,10 +287,12 @@ function Figure({ label, value, strong = false }: { label: string; value: ReactN
 function lineTitle(line: Line): string {
   if (line.kind === "opening") return "Opening balance (in owed before)";
   if (line.kind === "repayment") return `Payment · ${MODE_LABELS[line.mode ?? ""] ?? line.mode ?? ""}`;
-  if (line.fuel_display_name === null) return "Udhaar · non-fuel";
+  const oil = line.products.join(", ");
+  // A blank fuel is not oil: it is as often fuel nobody chose a type for. Only a product says so (§6.12).
+  if (line.fuel_display_name === null) return oil ? `Udhaar · ${oil}` : "Udhaar · fuel not recorded";
   // §4.5: a quantity carries its own unit, never assumed litres.
   const qty = line.quantity === null ? "" : ` ${line.quantity} ${UNIT_SHORT[line.unit_of_measure ?? ""] ?? line.unit_of_measure ?? ""}`;
-  return `Udhaar · ${line.fuel_display_name}${qty}`;
+  return [`Udhaar · ${line.fuel_display_name}${qty}`, oil].filter(Boolean).join(" + ");
 }
 
 function lineCaption(line: Line): string {

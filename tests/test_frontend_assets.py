@@ -230,6 +230,12 @@ def test_every_router_is_reachable_from_a_screen() -> None:
         "bank_statements": "/bank-statements",
         "reports": "/reports",
         "users": "/users",
+        "products": "/products",
+        "product_sales": "/product-sales",
+        "attendance": "/attendance",
+        "salesmen": "/salesmen",
+        "product_purchases": "/product-purchases",
+        "product_stock": "/product-stock",
     }
 
     unmapped = routers - prefixes.keys()

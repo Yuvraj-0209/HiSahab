@@ -27,6 +27,8 @@ prefers exactly that trade.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
@@ -34,7 +36,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import Actor, ShiftAccess, get_current_user, get_storage
+from app.api.deps import Actor, ShiftAccess, get_current_user, get_storage, require_role
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.roles import Role
@@ -44,6 +46,7 @@ from app.db.session import get_db
 from app.models.shift import Shift
 from app.models.user import OutletMembership, UserProfile
 from app.services import attachments as attachment_service
+from app.services.shifts import outlet_today
 from app.services.storage import StorageBackend
 
 logger = logging.getLogger(__name__)
@@ -124,6 +127,43 @@ async def _shift_access_from_upload_form(
     )
 
 
+@dataclass(frozen=True)
+class _UploadTarget:
+    """Where a photo is filed and who sent it. Nothing here is stored on the row but the outlet."""
+
+    actor: Actor
+    business_date: date
+    shift_id: UUID | None
+
+
+async def _upload_target(
+    shift_id: UUID | None = Form(default=None),
+    business_date: date | None = Form(default=None),
+    user: UserProfile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> _UploadTarget:
+    """A shift, or for a manager a bare date (§7.2, Phase 33): a supplier's bill paid by bank may
+    arrive on a day with no open shift to file it under."""
+    if (shift_id is None) == (business_date is None):
+        raise AppError(
+            status_code=422,
+            code="UPLOAD_NEEDS_SHIFT_OR_DATE",
+            detail="Send the shift this photo belongs to, or the date on the bill.",
+        )
+    if shift_id is not None:
+        access = await _shift_access_from_upload_form(shift_id=shift_id, user=user, db=db)
+        return _UploadTarget(access.actor, access.shift.business_date, shift_id)
+    actor = require_role(Role.manager)(outlet_id=settings.DEFAULT_OUTLET_ID, user=user, db=db)
+    if business_date > outlet_today(settings.TZ_DISPLAY):
+        raise AppError(
+            status_code=422,
+            code="BUSINESS_DATE_IN_FUTURE",
+            detail="That date has not happened yet.",
+        )
+    return _UploadTarget(actor, business_date, None)
+
+
 async def _read_bounded(file: UploadFile, *, max_bytes: int) -> bytes:
     """Reads at most `max_bytes + 1` bytes, in chunks, regardless of what the client's
     `Content-Length` header claims (M5 in the Phase 8 plan) -- a client can lie about it, so
@@ -152,7 +192,7 @@ async def _read_bounded(file: UploadFile, *, max_bytes: int) -> bytes:
 @router.post("/uploads/receipt", response_model=UploadResponse, status_code=201)
 async def upload_receipt(
     file: UploadFile = File(...),
-    access: ShiftAccess = Depends(_shift_access_from_upload_form),
+    target: _UploadTarget = Depends(_upload_target),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     storage: StorageBackend = Depends(get_storage),
@@ -161,8 +201,6 @@ async def upload_receipt(
     attachment is not a money record, and a retried upload creates a second row the client
     simply does not use, reclaimed by `app/jobs/cleanup_attachments.py` within 24 hours.
     """
-    shift = access.shift
-
     data = await _read_bounded(file, max_bytes=settings.MAX_UPLOAD_BYTES)
     # Validates BEFORE touching storage (§7.2 step 2) -- `validate` raises AppError for
     # every refusal case and nothing below this line runs if it does.
@@ -172,12 +210,12 @@ async def upload_receipt(
         db,
         storage=storage,
         bucket=settings.SUPABASE_STORAGE_BUCKET,
-        outlet_id=shift.outlet_id,
+        outlet_id=target.actor.outlet_id,
         # The shift's own business_date, not today -- §7.2's whole reason for taking
         # shift_id instead of a client-supplied date. See the module this shift came
         # through: business_date is immutable once the shift is opened (§6.1).
-        business_date=shift.business_date,
-        uploaded_by=access.actor.user.id,
+        business_date=target.business_date,
+        uploaded_by=target.actor.user.id,
         # Display label only (§7.2) -- never appears in storage_path, which
         # attachment_service.create builds independently of the client-supplied name.
         original_filename=file.filename or "upload",
@@ -189,7 +227,7 @@ async def upload_receipt(
         "receipt uploaded",
         extra={
             "attachment_id": str(row.id),
-            "shift_id": str(shift.id),
+            "shift_id": str(target.shift_id),
             "size_bytes": validated.size_bytes,
             "mime_type": validated.mime_type,
         },

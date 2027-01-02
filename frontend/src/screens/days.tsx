@@ -31,7 +31,7 @@ import { ScreenActions, ScreenTitle } from "../app/chrome";
 import { sharedSource, useGo } from "../app/navigation";
 import { useSession } from "../app/session";
 import { type Day, dayAct, type DayActKind, dayState, knownDays, LIFECYCLE } from "../lib/days";
-import { format, varianceLabel } from "../lib/money";
+import { format, isZero, varianceLabel } from "../lib/money";
 import { satisfies } from "../lib/roles";
 import { businessDate, todayAtOutlet } from "../lib/time";
 import { Arrive } from "../ui/Arrive";
@@ -513,7 +513,7 @@ export function DayScreen() {
               {working ? (
                 <>
                   <Term label="Metered fuel sales" value={cash.metered_fuel_sales} />
-                  <Term label="Non-fuel sales" value={cash.non_fuel_sales_total} />
+                  <Term label="Oil and other sales" value={cash.non_fuel_sales_total} />
                   <Term label="Total sales" value={cash.total_sales} strong />
                   <Term label="Card" value={cash.card_total} />
                   <Term label="UPI" value={cash.upi_total} />
@@ -525,6 +525,9 @@ export function DayScreen() {
                 </>
               ) : null}
               <Term label="Cash expenses" value={cash.cash_expenses} />
+              {working || (cash.cash_stock_purchases !== null && !isZero(cash.cash_stock_purchases)) ? (
+                <Term label="Lube stock bought" value={cash.cash_stock_purchases} />
+              ) : null}
               <Term label="Bank deposits" value={cash.bank_deposits_total} />
               {working ? <Term label="Shortfalls booked" value={cash.shortfalls_booked} /> : null}
               <Term label="Counted" value={cash.actual_counted} absent="not counted" strong />

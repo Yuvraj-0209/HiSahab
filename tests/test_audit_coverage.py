@@ -55,6 +55,9 @@ _WRITE_DECORATORS = {"post", "patch", "put", "delete"}
 # instead is what §14 forbids by name.
 _EXEMPT: dict[str, set[str]] = {
     "uploads.py": {"upload_receipt"},
+    # Phase 33: these add up what was typed and write nothing. A POST only because it has a body.
+    "product_sales.py": {"preview_product_sales"},
+    "product_purchases.py": {"preview_purchase"},
 }
 
 # A floor, so a router silently dropped from discovery fails loudly instead of the suite

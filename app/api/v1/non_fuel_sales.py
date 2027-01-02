@@ -53,7 +53,9 @@ from app.core.roles import Role, satisfies
 from app.core.shifts import ShiftStatus
 from app.db.session import get_db
 from app.models.cash import NonFuelSale
+from app.models.product import Product
 from app.services import audit, cash as cash_service
+from app.services.products import products_by_id
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +85,16 @@ class NonFuelSaleResponse(BaseModel):
     reverses_id: UUID | None
     reversal_reason: str | None
     is_reversed: bool
+    # Phase 33 (§5.2a): all null unless this row is a product line.
+    product_id: UUID | None = None
+    product_name: str | None = None
+    pack_size: str | None = None
+    quantity: int | None = None
+    list_price: Decimal | None = None
+    unit_price: Decimal | None = None
+    price_reason: str | None = None
+    # The udhaar slip it was sold on.
+    credit_sale_id: UUID | None = None
 
 
 class NonFuelSalePage(BaseModel):
@@ -135,7 +147,9 @@ class NonFuelSaleReversalResponse(BaseModel):
 # --- helpers -----------------------------------------------------------------
 
 
-def _to_response(row: NonFuelSale, *, is_reversed: bool = False) -> NonFuelSaleResponse:
+def _to_response(
+    row: NonFuelSale, product: Product | None = None, *, is_reversed: bool = False
+) -> NonFuelSaleResponse:
     return NonFuelSaleResponse(
         id=row.id,
         shift_id=row.shift_id,
@@ -144,6 +158,14 @@ def _to_response(row: NonFuelSale, *, is_reversed: bool = False) -> NonFuelSaleR
         reverses_id=row.reverses_id,
         reversal_reason=row.reversal_reason,
         is_reversed=is_reversed,
+        product_id=row.product_id,
+        product_name=product.name if product else None,
+        pack_size=product.pack_size if product else None,
+        quantity=row.quantity,
+        list_price=row.list_price,
+        unit_price=row.unit_price,
+        price_reason=row.price_reason,
+        credit_sale_id=row.credit_sale_id,
     )
 
 
@@ -154,7 +176,28 @@ def _audit_snapshot(row: NonFuelSale) -> dict[str, object]:
         "amount": row.amount,
         "description": row.description,
         "reverses_id": row.reverses_id,
-    }
+    } | (
+        {}
+        if row.product_id is None
+        else {
+            "product_id": row.product_id,
+            "quantity": row.quantity,
+            "list_price": row.list_price,
+            "unit_price": row.unit_price,
+            "price_reason": row.price_reason,
+            "credit_sale_id": row.credit_sale_id,
+        }
+    )
+
+
+def _refuse_product_line(row: NonFuelSale) -> None:
+    """A product line's amount is quantity × price, so it is corrected through product_sales.py."""
+    if row.product_id is not None:
+        raise AppError(
+            status_code=409,
+            code="IS_A_PRODUCT_SALE",
+            detail="This is a product sale. Change how many were sold instead of the amount.",
+        )
 
 
 def _load_sale(db: Session, shift_id: UUID, sale_id: UUID) -> NonFuelSale:
@@ -216,9 +259,13 @@ def list_non_fuel_sales(
     reversed_ids = {row.reverses_id for row in rows if row.reverses_id is not None}
     truncated = len(rows) > _MAX_ROWS
     rows = rows[:_MAX_ROWS]
+    products = products_by_id(db, (row.product_id for row in rows))
 
     return NonFuelSalePage(
-        items=[_to_response(row, is_reversed=row.id in reversed_ids) for row in rows],
+        items=[
+            _to_response(row, products.get(row.product_id), is_reversed=row.id in reversed_ids)
+            for row in rows
+        ],
         # From the service, over the whole shift -- never a Python sum over the truncated
         # list above. That is the Phase 9 defect Step 0 of this phase fixed on
         # `credit_repayments`, and it is trivially easy to reintroduce here.
@@ -329,6 +376,7 @@ def update_non_fuel_sale(
     shift = access.shift
     actor = access.actor
     row = _load_sale(db, shift.id, sale_id)
+    _refuse_product_line(row)
 
     if row.reverses_id is not None:
         raise AppError(
@@ -443,6 +491,7 @@ def reverse_non_fuel_sale(
 
     try:
         original = _load_sale(db, shift.id, sale_id)
+        _refuse_product_line(original)
         before = _audit_snapshot(original)
 
         reversal, replacement = cash_service.reverse_non_fuel_sale(

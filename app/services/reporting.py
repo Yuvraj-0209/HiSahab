@@ -73,6 +73,8 @@ from app.services import cash as cash_service
 from app.services import expenses as expense_service
 from app.services import pricing
 from app.services import readings as reading_service
+from app.services import stock as stock_service
+from app.services.products import label as product_label
 from app.services import sales
 
 logger = logging.getLogger(__name__)
@@ -103,7 +105,7 @@ class DaySource(StrEnum):
 
 
 class AlertKind(StrEnum):
-    """§13.23's six kinds, each derived from a signal that is already stored.
+    """§13.23's seven kinds, each derived from a signal that is already stored.
 
     Nothing here is persisted. An alerts table would be a second copy of facts that already
     exist -- `daily_cash_summaries.variance`, three `requires_review` flags and
@@ -117,6 +119,9 @@ class AlertKind(StrEnum):
     unreviewed_flagged_expenses = "unreviewed_flagged_expenses"
     reading_requires_review = "reading_requires_review"
     open_shift_on_a_past_date = "open_shift_on_a_past_date"
+    # Phase 33. Unlike the six above it is cleared by a note, because "used in the generator" is an
+    # answer. Read from the counts on every request like everything else here.
+    stock_missing = "stock_missing"
 
 
 # --- the fuel breakdown --------------------------------------------------------
@@ -422,6 +427,7 @@ class DayCash:
     cash_expenses: Decimal | None
     bank_deposits_total: Decimal | None
     shortfalls_booked: Decimal | None
+    cash_stock_purchases: Decimal | None
 
     is_finalised: bool
     requires_review: bool
@@ -477,6 +483,7 @@ def _from_snapshot(summary: DailyCashSummary, *, shift_count: int) -> DayCash:
         cash_expenses=summary.cash_expenses,
         bank_deposits_total=summary.bank_deposits_total,
         shortfalls_booked=summary.shortfalls_booked,
+        cash_stock_purchases=summary.cash_stock_purchases,
         is_finalised=summary.is_finalised,
         requires_review=summary.requires_review,
         review_note=summary.review_note,
@@ -515,6 +522,7 @@ def _no_trading(business_date: date) -> DayCash:
         cash_expenses=_ZERO,
         bank_deposits_total=_ZERO,
         shortfalls_booked=_ZERO,
+        cash_stock_purchases=_ZERO,
         is_finalised=False,
         requires_review=False,
         review_note=None,
@@ -546,6 +554,7 @@ def _unavailable(business_date: date, *, shift_count: int, reason: str) -> DayCa
         cash_expenses=None,
         bank_deposits_total=None,
         shortfalls_booked=None,
+        cash_stock_purchases=None,
         is_finalised=False,
         requires_review=False,
         review_note=None,
@@ -630,6 +639,7 @@ def day_cash(db: Session, *, outlet_id: UUID, business_date: date) -> DayCash:
         cash_expenses=totals.cash_expenses,
         bank_deposits_total=totals.bank_deposits_total,
         shortfalls_booked=totals.shortfalls_booked,
+        cash_stock_purchases=totals.cash_stock_purchases,
         is_finalised=False,
         requires_review=False,
         review_note=None,
@@ -1017,7 +1027,7 @@ def alerts(
     threshold: Decimal,
     today: date,
 ) -> list[Alert]:
-    """§13.23's six kinds, derived on every read and never stored.
+    """§13.23's seven kinds, derived on every read and never stored.
 
     Ordered by business date descending then kind, so the list is deterministic and the most
     recent problem is first. Deterministic ordering is not cosmetic: an alert list that
@@ -1119,6 +1129,25 @@ def alerts(
                         "downstream of it can be reconciled until it is closed."
                     ),
                     shift_id=shift.id,
+                )
+            )
+
+    for item in stock_service.history(db, outlet_id=outlet_id):
+        for row in item.counts:
+            seen = item.replay.counts[row.id]
+            if not seen.missing or row.note or not date_from <= row.business_date <= date_to:
+                continue
+            name, packs = product_label(item.product), abs(seen.missing)
+            found.append(
+                Alert(
+                    kind=AlertKind.stock_missing,
+                    business_date=row.business_date,
+                    detail=(
+                        f"{name}: {packs} {'missing' if seen.missing > 0 else 'more than expected'}. "
+                        f"{row.counted_quantity} counted, {seen.should_be} expected. Not explained."
+                    ),
+                    amount=seen.cost,
+                    count=packs,
                 )
             )
 

@@ -57,6 +57,7 @@ import { satisfies } from "../lib/roles";
 import { businessDate, businessDateWeekday, nextTradingDate, timeOnly, todayAtOutlet } from "../lib/time";
 import { Amount } from "../ui/Amount";
 import { reportFailure } from "../ui/feedback";
+import { CrewPicker, SameCrew } from "../ui/CrewPicker";
 import { SelectField, TextField, useForm } from "../ui/form";
 import { useArrival } from "../ui/motion";
 import { Button, Card, Empty, ErrorCard, ListCard, ListRow, Pill, type PillKind, RowLink, SectionLabel, Skeleton } from "../ui/primitives";
@@ -861,9 +862,16 @@ function OpenShiftForm({ defaultDate, onDone }: { defaultDate: string; onDone: (
   const today = todayAtOutlet();
   const form = useForm({ business_date: defaultDate, attendant_id: me.id });
   const [busy, setBusy] = useState(false);
+  // Phase 34. Who was on duty is asked, never filled in (§6.13). If the list cannot be read, the day
+  // still opens: attendance can be marked from the Status tab.
+  const salesmen = useApiQuery<Schemas["SalesmanResponse"][]>("/salesmen", undefined, { enabled: isManager });
+  const men = (salesmen.data ?? []).filter((man) => man.is_active);
+  const [onDuty, setOnDuty] = useState<Set<string>>(new Set());
+  const [crewError, setCrewError] = useState("");
 
-  async function submit() {
+  async function submit({ markLater = false } = {}) {
     form.clearErrors();
+    if (men.length && !onDuty.size && !markLater) return setCrewError("Tick who was on duty, or open the day and mark it later.");
     setBusy(true);
     try {
       // `sequence` is never sent: it is server-assigned, and ShiftCreate forbids it (§14). The
@@ -872,6 +880,7 @@ function OpenShiftForm({ defaultDate, onDone }: { defaultDate: string; onDone: (
       if (isManager && form.values.attendant_id && form.values.attendant_id !== me.id) {
         body.attendant_id = form.values.attendant_id;
       }
+      if (onDuty.size && !markLater) body.on_duty = [...onDuty];
       await api.post("/shifts", body);
       onDone();
       notify.success("Shift opened.");
@@ -908,9 +917,41 @@ function OpenShiftForm({ defaultDate, onDone }: { defaultDate: string; onDone: (
           hint="The one person accountable for this shift's cash. A shortfall is booked against this name."
         />
       ) : null}
+      {men.length ? (
+        <OnDuty
+          date={form.values.business_date}
+          men={men}
+          chosen={onDuty}
+          error={crewError}
+          onChange={(next) => {
+            setOnDuty(next);
+            setCrewError("");
+          }}
+        />
+      ) : null}
       <Button variant="primary" block disabled={busy} onClick={() => void submit()}>
         {busy ? "Opening…" : "Open shift"}
       </Button>
+      {men.length && !onDuty.size ? (
+        <Button block disabled={busy} onClick={() => void submit({ markLater: true })}>
+          Open it and mark attendance later
+        </Button>
+      ) : null}
     </div>
+  );
+}
+
+function OnDuty({ date, men, chosen, error, onChange }: { date: string; men: Schemas["SalesmanResponse"][]; chosen: Set<string>; error: string; onChange: (chosen: Set<string>) => void }) {
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="mb-2 text-footnote font-medium text-ink-muted">Who was on duty?</legend>
+      <SameCrew date={date} men={men} onChoose={onChange} />
+      <CrewPicker men={men} chosen={chosen} onChange={onChange} />
+      {error ? (
+        <p role="alert" className="text-footnote text-short">
+          {error}
+        </p>
+      ) : null}
+    </fieldset>
   );
 }

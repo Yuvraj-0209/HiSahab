@@ -25,7 +25,9 @@ import { notify } from "./toast";
 export const UPLOADING_REASON = "Waiting for the photo to finish uploading.";
 
 export interface ReceiptUploadProps {
-  shiftId: string;
+  shiftId?: string | undefined;
+  /** For a bill with no shift behind it (§7.2, Phase 33): the date printed on it. */
+  businessDate?: string | undefined;
   attachmentId: string | null;
   onUploaded: (attachmentId: string) => void;
   /** True from the moment a photo is chosen until it is stored or has failed. Disable Save on it. */
@@ -35,7 +37,7 @@ export interface ReceiptUploadProps {
   label?: string;
 }
 
-export function ReceiptUpload({ shiftId, attachmentId, onUploaded, onUploading, locked = false, label = "Receipt" }: ReceiptUploadProps) {
+export function ReceiptUpload({ shiftId, businessDate, attachmentId, onUploaded, onUploading, locked = false, label = "Receipt" }: ReceiptUploadProps) {
   const id = useId();
   const { config } = useSession();
   const [busy, setBusy] = useState(false);
@@ -51,8 +53,10 @@ export function ReceiptUpload({ shiftId, attachmentId, onUploaded, onUploading, 
     );
   }
 
+  const about = shiftId ? { shift_id: shiftId } : businessDate ? { business_date: businessDate } : null;
+
   async function upload(file: File | undefined) {
-    if (!file) return;
+    if (!file || !about) return;
     setBusy(true);
     onUploading(true);
     try {
@@ -63,7 +67,7 @@ export function ReceiptUpload({ shiftId, attachmentId, onUploaded, onUploading, 
         notify.error("This photo is too large to upload. Take it again, or choose a smaller one.");
         return;
       }
-      const result = await uploadReceipt(photo, shiftId);
+      const result = await uploadReceipt(photo, about);
       onUploaded(result.attachment_id);
     } catch (error) {
       reportFailure(error);
@@ -88,14 +92,14 @@ export function ReceiptUpload({ shiftId, attachmentId, onUploaded, onUploading, 
           <CameraIcon size={22} className="text-ink-muted" aria-hidden />
         )}
         <span className="text-body text-ink">
-          {busy ? "Uploading…" : attachmentId ? "Receipt uploaded. Tap to replace it." : "Take or choose a photo"}
+          {busy ? "Uploading…" : !about ? "Choose the date first" : attachmentId ? "Receipt uploaded. Tap to replace it." : "Take or choose a photo"}
         </span>
         <input
           id={id}
           type="file"
           accept="image/jpeg,image/png"
           className="sr-only-text"
-          disabled={busy}
+          disabled={busy || !about}
           onChange={(event) => {
             const file = event.target.files?.[0];
             // Cleared so that choosing the SAME photo again after a failure is a change.

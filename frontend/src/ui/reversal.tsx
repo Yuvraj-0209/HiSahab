@@ -17,7 +17,7 @@
  * the original's attachment (§5.3).
  */
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useSubmission } from "../api/submission";
 import { useRefreshApi } from "../api/queries";
 import { format } from "../lib/money";
@@ -42,10 +42,13 @@ export interface ReversalFormProps {
   replacementText?: ReplacementText | undefined;
   /** Overrides the corrected-amount hint, where a table's correction has its own rule. */
   replacementHint?: string | undefined;
+  /** For a row whose correction is not one amount (whole packs, or a slip with products on it).
+   * `body` is what to record instead: null to cancel outright, or a sentence about what is wrong. */
+  correction?: { fields: ReactNode; body: () => Record<string, unknown> | string | null } | undefined;
   onDone: () => void;
 }
 
-export function ReversalForm({ path, amount, description, replacementText, replacementHint, onDone }: ReversalFormProps) {
+export function ReversalForm({ path, amount, description, replacementText, replacementHint, correction, onDone }: ReversalFormProps) {
   // One key for this sheet's lifetime: a timeout-then-retry must not create two reversals, which
   // is what each table's uq_<table>_reverses_id exists to lose loudly.
   const submission = useSubmission("POST", path);
@@ -60,8 +63,12 @@ export function ReversalForm({ path, amount, description, replacementText, repla
       form.setError("reason", "A reason is required: at least 3 characters.");
       return;
     }
-    const body: Record<string, string> = { reason };
-    if (form.values.replacement_amount) {
+    const body: Record<string, unknown> = { reason };
+    if (correction) {
+      const instead = correction.body();
+      if (typeof instead === "string") return notify.error(instead);
+      Object.assign(body, instead);
+    } else if (form.values.replacement_amount) {
       body.replacement_amount = form.values.replacement_amount;
       if (replacementText && form.values.replacement_text) body[replacementText.name] = form.values.replacement_text;
     }
@@ -98,13 +105,17 @@ export function ReversalForm({ path, amount, description, replacementText, repla
         required
         hint="Mandatory, and stored on the row itself, so this correction can never be an unexplained figure. 3 to 500 characters."
       />
-      <TextField
-        form={form}
-        name="replacement_amount"
-        label="Corrected amount (optional)"
-        inputMode="decimal"
-        hint={replacementHint ?? "Leave blank to cancel outright. Enter a figure to cancel and re-record in one step."}
-      />
+      {correction ? (
+        correction.fields
+      ) : (
+        <TextField
+          form={form}
+          name="replacement_amount"
+          label="Corrected amount (optional)"
+          inputMode="decimal"
+          hint={replacementHint ?? "Leave blank to cancel outright. Enter a figure to cancel and re-record in one step."}
+        />
+      )}
       {replacementText ? (
         <TextField form={form} name="replacement_text" label={replacementText.label} hint="Used only when a corrected amount is entered." />
       ) : null}
